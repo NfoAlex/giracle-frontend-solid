@@ -5,7 +5,13 @@ import type {
   IMessageFileAttached,
 } from "../../../src/types/Message.ts";
 import { json, type MockRoute, obj, parseMultipart, text } from "../http.ts";
-import { canViewChannel, serializeMessage, userById, uuid } from "../store.ts";
+import {
+  canViewChannel,
+  type IMockPin,
+  serializeMessage,
+  userById,
+  uuid,
+} from "../store.ts";
 
 const PNG_1X1 = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -138,6 +144,7 @@ export const routes: MockRoute[] = [
       ctx.store.inbox = ctx.store.inbox.filter(
         (i) => i.messageId !== messageId,
       );
+      ctx.store.pins = ctx.store.pins.filter((p) => p.messageId !== messageId);
       // 実 backend は GLOBAL へ publish する（未参加でも履歴保持者に削除を届ける）
       ctx.hub.broadcast("message::MessageDeleted", {
         messageId,
@@ -393,6 +400,127 @@ export const routes: MockRoute[] = [
       ctx.res.statusCode = 200;
       ctx.res.setHeader("Content-Type", "image/png");
       ctx.res.end(PNG_1X1);
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/message\/pin$/,
+    handler: (ctx) => {
+      const messageId = String(obj(ctx.body).messageId ?? "");
+      const message = ctx.store.messages.find((m) => m.id === messageId);
+      if (message === undefined) {
+        text(ctx.res, 404, "Not found");
+        return;
+      }
+      const channel = ctx.store.channels.find(
+        (c) => c.id === message.channelId,
+      );
+      if (channel === undefined || !canViewChannel(ctx.userId, channel)) {
+        text(ctx.res, 404, "Not found");
+        return;
+      }
+      if (ctx.store.pins.some((p) => p.messageId === messageId)) {
+        text(ctx.res, 400, "Already pinned");
+        return;
+      }
+      const pin: IMockPin = {
+        id: ctx.store.nextPinId++,
+        messageId,
+        channelId: message.channelId,
+        pinnedBy: ctx.userId,
+        createdAt: new Date().toISOString(),
+      };
+      ctx.store.pins.push(pin);
+      ctx.hub.toChannel(message.channelId, "message::Pinned", {
+        messageId,
+        channelId: message.channelId,
+      });
+      json(ctx.res, "Message pinned", pin);
+    },
+  },
+  {
+    method: "DELETE",
+    pattern: /^\/api\/message\/pin$/,
+    handler: (ctx) => {
+      const messageId = String(obj(ctx.body).messageId ?? "");
+      const message = ctx.store.messages.find((m) => m.id === messageId);
+      if (message === undefined) {
+        text(ctx.res, 404, "Not found");
+        return;
+      }
+      const channel = ctx.store.channels.find(
+        (c) => c.id === message.channelId,
+      );
+      if (channel === undefined || !canViewChannel(ctx.userId, channel)) {
+        text(ctx.res, 404, "Not found");
+        return;
+      }
+      const index = ctx.store.pins.findIndex((p) => p.messageId === messageId);
+      if (index === -1) {
+        text(ctx.res, 400, "Message is not pinned");
+        return;
+      }
+      const [pin] = ctx.store.pins.splice(index, 1);
+      ctx.hub.toChannel(message.channelId, "message::Unpinned", {
+        messageId,
+        channelId: message.channelId,
+      });
+      json(ctx.res, "Message unpinned", pin);
+    },
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/message\/pin$/,
+    handler: (ctx) => {
+      const q = ctx.url.searchParams;
+      const channelId = q.get("channelId");
+      const channel =
+        channelId === null || channelId === ""
+          ? undefined
+          : ctx.store.channels.find((c) => c.id === channelId);
+      if (channel === undefined || !canViewChannel(ctx.userId, channel)) {
+        text(ctx.res, 404, "Channel not found");
+        return;
+      }
+      const rawLength = Number(q.get("fetchLength") ?? 30);
+      const fetchLength =
+        Number.isInteger(rawLength) && rawLength >= 1 && rawLength <= 30
+          ? rawLength
+          : 30;
+      const cursorMessageId = q.get("cursorMessageId");
+      if (cursorMessageId !== null) {
+        const cursor = ctx.store.pins.find(
+          (p) => p.messageId === cursorMessageId,
+        );
+        if (cursor === undefined || cursor.channelId !== channelId) {
+          text(ctx.res, 404, "Message cursor position not found");
+          return;
+        }
+      }
+      const sorted = ctx.store.pins
+        .filter((p) => p.channelId === channelId)
+        .sort((a, b) => {
+          const diff = Date.parse(b.createdAt) - Date.parse(a.createdAt);
+          return diff !== 0 ? diff : b.id - a.id;
+        });
+      const start =
+        cursorMessageId === null
+          ? 0
+          : sorted.findIndex((p) => p.messageId === cursorMessageId) + 1;
+      const data = sorted.slice(start, start + fetchLength).flatMap((pin) => {
+        const message = ctx.store.messages.find((m) => m.id === pin.messageId);
+        return message === undefined
+          ? []
+          : [
+              {
+                ...serializeMessage(message, ctx.userId),
+                isPinned: true,
+                pinnedBy: pin.pinnedBy,
+                pinnedAt: pin.createdAt,
+              },
+            ];
+      });
+      json(ctx.res, "Fetched pinned messages", data);
     },
   },
   {
