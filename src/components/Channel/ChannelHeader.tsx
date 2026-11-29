@@ -84,7 +84,9 @@ export default function ChannelHeader() {
             <p class={"ml-2"}>チャンネル情報</p>
           </DialogHeader>
           <div
-            class={"overflow-x-hidden mt-2 md:px-2 w-full grow min-h-0 flex flex-col"}
+            class={
+              "overflow-x-hidden mt-2 md:px-2 w-full grow min-h-0 flex flex-col"
+            }
           >
             <Tabs defaultValue="info" class="w-full grow min-h-0 flex flex-col">
               <TabsList class="w-full md:w-fit">

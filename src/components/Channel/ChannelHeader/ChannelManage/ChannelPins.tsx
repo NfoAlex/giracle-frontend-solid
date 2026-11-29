@@ -42,26 +42,38 @@ export default function ChannelPins(props: { channelId: string }) {
       .finally(() => setProcessing(false));
   };
 
+  const Unpin = async (messageId: string) => {
+    setProcessing(true);
+    await api.message
+      .pinRemove({ messageId })
+      .then(() => {
+        setPins((prev) => prev.filter((msg) => msg.id !== messageId));
+      })
+      .catch((e) => console.error("ChannelPins :: Unpin : e", { e }))
+      .finally(() => setProcessing(false));
+  };
+
   onMount(() => fetchPins(undefined, true));
 
   return (
     <div class="h-full min-h-0 flex flex-col gap-2">
-      <Button
-        onClick={() => fetchPins(undefined, true)}
-        variant={"secondary"}
-        size={"sm"}
-        class="w-fit"
-        disabled={processing()}
-      >
-        <IconRefresh />
-        再取得
-      </Button>
+      <span class="flex items-center">
+        <Button
+          onClick={() => fetchPins(undefined, true)}
+          variant={"secondary"}
+          size={"sm"}
+          class="w-fit"
+          disabled={processing()}
+        >
+          <IconRefresh />
+          再取得
+        </Button>
+        <Show when={processing()}>
+          <p class="text-center ml-auto">取得中...</p>
+        </Show>
+      </span>
 
       <Card class={"min-h-0 flex-1 p-2 flex flex-col gap-2 overflow-y-auto"}>
-        <Show when={processing()}>
-          <p class="text-center">取得中...</p>
-        </Show>
-
         <For each={pins()}>
           {(msg, _) => (
             <Card class="p-2 flex flex-col gap-2 rounded" role="button">
@@ -77,7 +89,13 @@ export default function ChannelPins(props: { channelId: string }) {
               <hr />
               <MessageTextRender content={msg.content} />
               <span class="flex items-center">
-                <Button variant={"outline"} size={"sm"} class="ml-auto">
+                <Button
+                  onClick={() => Unpin(msg.id)}
+                  disabled={processing()}
+                  variant={"outline"}
+                  size={"sm"}
+                  class="ml-auto"
+                >
                   <IconPinnedOff />
                   ピンを外す
                 </Button>
