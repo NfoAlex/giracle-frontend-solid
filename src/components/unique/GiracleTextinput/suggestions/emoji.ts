@@ -36,20 +36,11 @@ const resolveEmojiIcons = (codes: string[]): void => {
 
         const icon: TEmojiIcon =
           "url" in emoji ? { url: emoji.url } : { unicode: emoji.unicode };
-        setEmojiIcons((prev) => {
-          if (code in prev) return prev;
-
-          const next = { ...prev, [code]: icon };
-          // 古い解決結果から捨てて保持件数を上限内に保つ。
-          // 負の end は slice が末尾基準になるため、超過時だけ削除する
-          const keys = Object.keys(next);
-          if (keys.length > MAX_EMOJI_ICONS) {
-            for (const key of keys.slice(0, keys.length - MAX_EMOJI_ICONS)) {
-              delete next[key];
-            }
-          }
-          return next;
-        });
+        // 解決済みアイコンは消さない。追い出すと、遅れて届いた古い検索結果が
+        // 表示中の候補のアイコンを消してしまう(保持件数は絵文字データ総数で頭打ち)
+        setEmojiIcons((prev) =>
+          code in prev ? prev : { ...prev, [code]: icon },
+        );
       })
       .catch(() => {
         // 解決失敗は `:` バッジのまま(次の検索で再試行される)
@@ -63,9 +54,11 @@ const resolveEmojiIcons = (codes: string[]): void => {
  * (受信側も `:<shortcode>` を emojiDB で解決する)。
  */
 export const searchEmojiCodes = (query: string, ctx: ISearchContext): void => {
-  // 空クエリは getEmojiBySearchQuery が throw するため、カスタム絵文字全件を出す
+  // 空クエリは getEmojiBySearchQuery が throw するため、カスタム絵文字を出す
   if (query === "") {
-    const emojiCodes = storeCustomEmoji.map((e) => e.code);
+    const emojiCodes = storeCustomEmoji
+      .slice(0, MAX_EMOJI_ICONS)
+      .map((e) => e.code);
     resolveEmojiIcons(emojiCodes);
     ctx.apply("emoji", query, {
       emojiCodes,
