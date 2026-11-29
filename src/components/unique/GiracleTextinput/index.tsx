@@ -21,6 +21,7 @@ import {
   Show,
 } from "solid-js";
 import MentionMenu from "./MentionMenu.tsx";
+import { emojiNodeView } from "./pmEmojiNodeView.ts";
 import {
   createEmptyDoc,
   getMessageText,
@@ -243,13 +244,16 @@ export default function GiracleTextinput(props: {
         // 候補0件で検索も完了 → 未確定の @query を本文として送信へ流す。
         // ここで false を返すと PM が Enter を preventDefault して無反応になる
       }
+
       // 改行: Shift+Enter / onEnter 未指定 / Ctrl 送信モードでの素の Enter
       if (event.shiftKey || !props.onEnter)
         return splitBlock(view.state, (tr) => view.dispatch(tr));
       if (props.sendWithCtrlKey?.() && !event.ctrlKey)
         return splitBlock(view.state, (tr) => view.dispatch(tr));
+
       const text = getMessageText(view.state.doc);
       event.preventDefault();
+
       // 空行(空白のみ含む)の Enter は何もしない。改行も入れない
       // canSendEmpty が true ならファイル添付のみの送信を許可する
       if (text.trim() === "" && !props.canSendEmpty?.()) return true;
@@ -298,6 +302,8 @@ export default function GiracleTextinput(props: {
         ],
       }),
       dispatchTransaction,
+      // 表示をカスタムする用のもの。チャンネルやメンションはpmSchemaで解決できる
+      nodeViews: { emoji: emojiNodeView },
       // 親(ChannelContents / EditMessage)は id で textContent 参照・focus する
       attributes: {
         id: "messageInput",
@@ -313,6 +319,8 @@ export default function GiracleTextinput(props: {
             return `@${node.attrs.name}`;
           if (node.type === pmSchema.nodes.channelMention)
             return `#${node.attrs.name}`;
+          if (node.type === pmSchema.nodes.emoji)
+            return `:<${node.attrs.code}>`;
 
           return "";
         }),
@@ -333,7 +341,8 @@ export default function GiracleTextinput(props: {
           const isOwnChip =
             html.includes("data-pm-slice") &&
             (html.includes("data-mention-user-id") ||
-              html.includes("data-channel-id"));
+              html.includes("data-channel-id") ||
+              html.includes("data-emoji-code"));
           if (isOwnChip) return false;
 
           event.preventDefault();
