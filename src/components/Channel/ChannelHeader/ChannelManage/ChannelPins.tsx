@@ -1,5 +1,5 @@
-import { IconPinnedOff } from "@tabler/icons-solidjs";
-import { createSignal, For, onMount } from "solid-js";
+import { IconPinnedOff, IconPlus, IconRefresh } from "@tabler/icons-solidjs";
+import { createSignal, For, onMount, Show } from "solid-js";
 import { api } from "~/api/index.ts";
 import { Avatar, AvatarImage } from "~/components/ui/avatar.tsx";
 import { Button } from "~/components/ui/button";
@@ -9,25 +9,59 @@ import type { IMessageWithPinInfo } from "~/types/Message.ts";
 import MessageTextRender from "../../ChannelContent/MessageDisplay/MessageRender/MessageTextRender.tsx";
 
 export default function ChannelPins(props: { channelId: string }) {
+  const [processing, setProcessing] = createSignal(false);
   const [pins, setPins] = createSignal<IMessageWithPinInfo[]>([]);
+  const [hasMore, setHasMore] = createSignal(false);
 
   const fetchPins = async (cursorMessageId?: string, reset = false) => {
+    if (reset === false && cursorMessageId === undefined) {
+      setHasMore(false);
+      return;
+    }
+    setProcessing(true);
+
     await api.message
       .pinList({
         channelId: props.channelId,
         cursorMessageId: cursorMessageId,
       })
       .then((r) => {
-        setPins(r.data);
+        if (reset) {
+          setPins(r.data);
+        } else {
+          setPins([...pins(), ...r.data]);
+        }
+
+        if (r.data.length === 30) {
+          setHasMore(true);
+        } else {
+          setHasMore(false);
+        }
       })
-      .catch((e) => console.error("ChannePins :: fetchPins : e", e));
+      .catch((e) => console.error("ChannePins :: fetchPins : e", e))
+      .finally(() => setProcessing(false));
   };
 
   onMount(() => fetchPins(undefined, true));
 
   return (
     <div class="h-full flex flex-col gap-2">
+      <Button
+        onClick={() => fetchPins(undefined, true)}
+        variant={"secondary"}
+        size={"sm"}
+        class="w-fit"
+        disabled={processing()}
+      >
+        <IconRefresh />
+        再取得
+      </Button>
+
       <Card class={"h-full p-2 flex flex-col gap-2"}>
+        <Show when={processing()}>
+          <p class="text-center">取得中...</p>
+        </Show>
+
         <For each={pins()}>
           {(msg, _) => (
             <Card class="p-2 flex flex-col gap-2 rounded" role="button">
@@ -51,6 +85,12 @@ export default function ChannelPins(props: { channelId: string }) {
             </Card>
           )}
         </For>
+        <Show when={hasMore()}>
+          <Button onClick={() => fetchPins(pins().at(-1)?.id)} variant={"secondary"} class="mt-auto">
+            <IconPlus />
+            さらに取得
+          </Button>
+        </Show>
       </Card>
     </div>
   );
