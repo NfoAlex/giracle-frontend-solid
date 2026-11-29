@@ -1,4 +1,5 @@
 import { createResource, Show } from "solid-js";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "~/components/ui/hover-card";
 import {
   storeCustomEmoji,
   useStoreCustomEmoji,
@@ -24,21 +25,46 @@ export default function MessageEmoji(props: { code: string }) {
 
         if ("url" in emojiData) {
           return (
-            <img
-              src={emojiData.url}
-              alt={props.code}
-              class="mx-px inline-block h-5 w-5 align-[-0.15em]"
-            />
+            <HoverCard>
+              <HoverCardTrigger>
+                <img
+                  src={emojiData.url}
+                  alt={props.code}
+                  class="mx-px inline-block h-5 w-5 align-[-0.15em]"
+                />
+              </HoverCardTrigger>
+              <HoverCardContent class="flex items-center gap-2 w-fit max-w-1/3">
+                <img
+                  src={emojiData.url}
+                  alt={props.code}
+                  class="rounded mx-px inline-block h-10 w-10 align-[-0.15em]"
+                />
+                <code>{ props.code }</code>
+              </HoverCardContent>
+            </HoverCard>
           );
         }
 
         return (
-          <span
-            class="mx-px inline-block h-4 w-4 text-center align-[-0.05em]"
-            style="font-size:18px;"
-          >
-            {emojiData.unicode}
-          </span>
+          <HoverCard>
+            <HoverCardTrigger>
+              <span
+                class="mx-px inline-block h-4 w-4 text-center align-[-0.05em]"
+                style="font-size:18px;"
+              >
+                {emojiData.unicode}
+              </span>
+            </HoverCardTrigger>
+            <HoverCardContent class="flex items-center gap-2 w-fit max-w-1/3">
+                <span
+                  class="inline-block text-center "
+                  style="font-size:24px;"
+                >
+                  {emojiData.unicode}
+                </span>
+                <code>{ props.code }</code>
+              </HoverCardContent>
+          </HoverCard>
         );
       }}
     </Show>

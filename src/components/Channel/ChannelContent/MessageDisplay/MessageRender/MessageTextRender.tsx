@@ -12,6 +12,7 @@ const messageLinkPattern = /&<([a-f0-9-]+):([a-f0-9-]+)>/g;
 const mentionPattern = /@<([a-f0-9-]+)>/g;
 const channelPattern = /#<([a-f0-9-]+)>/g;
 const inlineCodePattern = /`([^`]+)`/g;
+// 本文の絵文字記法は `:<code>`。`.` や空白を含むコードはサジェスト側のトリガー文字集合外なので素テキストのまま
 const emojiPattern = /:<([A-Za-z0-9_+-]+)>/g;
 
 type TMatchType =
