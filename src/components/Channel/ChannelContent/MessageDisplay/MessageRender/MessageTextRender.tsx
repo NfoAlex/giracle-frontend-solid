@@ -1,3 +1,4 @@
+import { A } from "@solidjs/router";
 import { createMemo, For, type JSX } from "solid-js";
 import UserinfoModalWrapper from "~/components/unique/UserinfoModalWrapper.tsx";
 import { useStoreChannelInfo } from "~/stores/ChannelInfo.store.ts";
@@ -149,9 +150,12 @@ export default function MessageTextRender(props: { content: string }) {
             obj.idOrValue,
           );
           messageRenderingFinal.push(
-            <span class="font-medium cursor-pointer hover:underline mx-px">
-              #{channelInfo?.name ?? obj.idOrValue} {/* fallback */}
-            </span>,
+            <A
+              href={`/app/channel/${channelInfo.id}`}
+              class="rounded-md px-2 border font-medium cursor-pointer hover:underline mx-px"
+            >
+              <span># {channelInfo?.name ?? obj.idOrValue}</span>
+            </A>,
           );
           break;
         }
