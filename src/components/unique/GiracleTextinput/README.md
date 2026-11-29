@@ -160,7 +160,7 @@ URL 範囲に `underline` クラス（Tailwind の `underline`）を付ける Pl
 - `userSearch`（`createUserSearch(searchContext)`）— debounce と watchdog のタイマーはこの
   インスタンスが持ち、`onCleanup` で `dispose()` する。debounce/watchdog が要るのは `user` だけ。
 - 検索の実行は `syncSuggestionState` から各ドメイン（`userSearch.search` /
-  `searchChannels` / `searchEmojiCodes`）へ 1 行ずつ委譲するだけ。
+  `channelSearch.search` / `searchEmojiCodes`）へ 1 行ずつ委譲するだけ。
 - `handleKeyDown` の分岐（上から順）:
   1. `view.composing` なら `false`（IME 変換中のキーは一切触らない）。
   2. `Enter` — メニュー有効かつ候補ありなら `kind` ごとに確定（`user` / `channel` はチップ + 空白、
