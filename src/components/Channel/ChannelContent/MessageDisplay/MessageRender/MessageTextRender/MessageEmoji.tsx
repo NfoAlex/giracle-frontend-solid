@@ -15,7 +15,7 @@ export default function MessageEmoji(props: { code: string }) {
     ([code]) => useStoreCustomEmoji.getEmoji(code),
   );
 
-  const plainText = () => `:${props.code}:`;
+  const plainText = () => `:<${props.code}>`;
 
   return (
     <Show when={emoji()} fallback={<span>{plainText()}</span>}>
