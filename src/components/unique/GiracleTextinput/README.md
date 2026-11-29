@@ -59,8 +59,8 @@ flowchart LR
   B --> C{未確定トリガー?}
   C -- なし --> D["state = EMPTY_SUGGESTION_STATE"]
   C -- あり --> E["state = {isEnabled, kind, query, channelId,<br/>候補空, isSearching: kind===user}"]
-  E --> F["user: searchUser 200ms debounce<br/>channel/emoji: store 同期フィルタ"]
-  F --> G["api.user.list({username, joinedChannel})<br/>(user のみ非同期)"]
+  E --> F["user: searchUser 200ms debounce<br/>emoji: store 同期フィルタ<br/>channel: store 即時 + リスト再取得"]
+  F --> G["api.user.list({username, joinedChannel})<br/>api.channel.list()"]
   G --> H["state.users / channels / emojiCodes"]
   H --> I["MentionMenu 表示"]
   X["channelId 変更<br/>(createEffect)"] --> D
@@ -72,8 +72,9 @@ flowchart LR
 状態は `ISuggestionState`（`isEnabled` / `kind` / `query` / `users` / `channels` / `emojiCodes` /
 `selectIndex` / `channelId` / `isSearching`）1 つだけ。`index.tsx` が signal を持ち、
 `dispatchTransaction` が更新する。`channelId` は候補を調べた時点のチャンネル（切替検出用）で、
-`createEffect` が切替時に即 `EMPTY_SUGGESTION_STATE` へ戻す。非同期検索は `user` だけで、
-`channel` / `emoji` はストア同期フィルタのため `isSearching` を立てない（候補 0 件でも送信を妨げない）。
+`createEffect` が切替時に即 `EMPTY_SUGGESTION_STATE` へ戻す。`isSearching` を立てるのは `user` だけで、
+`channel`（ストア同期フィルタ＋一覧の再取得）と `emoji`（ストア同期フィルタ）は立てない
+（候補 0 件でも送信を妨げない）。
 
 ## ファイルごとの役割
 
@@ -130,10 +131,11 @@ URL 範囲に `underline` クラス（Tailwind の `underline`）を付ける Pl
 - `user.ts` — `createUserSearch(ctx)` がインスタンスごとのタイマーを持つ検索器
   `{ search(query, channelId), dispose() }` を返す（200ms debounce・3 秒 watchdog・
   古いチャンネル向けの破棄）。`userMenuItem` / `insertUserMention`。
-- `channel.ts` — `searchChannels(query, ctx)`（`storeChannelInfo` を名前部分一致。未ロード分は
-  `api.channel.list()` で補完し（成功後は再送なし・失敗時は次回再試行）、応答後にもう一度
-  絞り直す）。一覧APIは `ChannelViewableRole` 等を持たない軽量 DTO なので **共有ストアへは入れず**、
-  候補の `id` / `name` だけをモジュール内に保持する（`ChannelButtons` は `ChannelViewableRole` を
+- `channel.ts` — `searchChannels(query, ctx)`（`storeChannelInfo` を名前部分一致で即時反映し、
+  その後 `api.channel.list()` をクエリ確定ごとに毎回取得して再反映する（キャッシュ無し＝
+  チャンネルの新設・改名・削除が反映される。並行応答は `ctx.apply` の一致判定で捨てられる）。
+  一覧APIは `ChannelViewableRole` 等を持たない軽量 DTO なので **共有ストアへは入れず**、
+  候補の `id` / `name` だけを使う（`ChannelButtons` は `ChannelViewableRole` を
   無条件に読むため、部分データをストアへ入れると落ちる）。`channelMenuItem` / `insertChannelMention`.
 - `emoji.ts` — `searchEmojiCodes(query, ctx)`（`storeCustomEmoji` の `code` 部分一致・大小無視）/
   `emojiMenuItem` / `insertEmoji`（`emoji` atom + 空白）。
@@ -153,7 +155,7 @@ URL 範囲に `underline` クラス（Tailwind の `underline`）を付ける Pl
 - `searchContext` — ドメイン検索が結果を反映する唯一の口。種別・クエリ・`channelId` が現在の
   state と一致するときだけ patch を適用する（古い応答・切替後の結果はここで捨てる）。
 - `userSearch`（`createUserSearch(searchContext)`）— debounce と watchdog のタイマーはこの
-  インスタンスが持ち、`onCleanup` で `dispose()` する。非同期検索は `user` だけ。
+  インスタンスが持ち、`onCleanup` で `dispose()` する。debounce/watchdog が要るのは `user` だけ。
 - 検索の実行は `syncSuggestionState` から各ドメイン（`userSearch.search` /
   `searchChannels` / `searchEmojiCodes`）へ 1 行ずつ委譲するだけ。
 - `handleKeyDown` の分岐（上から順）:
