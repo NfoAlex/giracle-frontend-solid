@@ -1,5 +1,9 @@
 import { createResource, Show } from "solid-js";
-import { HoverCard, HoverCardContent, HoverCardTrigger } from "~/components/ui/hover-card";
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from "~/components/ui/hover-card";
 import {
   storeCustomEmoji,
   useStoreCustomEmoji,
@@ -39,7 +43,7 @@ export default function MessageEmoji(props: { code: string }) {
                   alt={props.code}
                   class="rounded mx-px inline-block h-10 w-10 align-[-0.15em]"
                 />
-                <code>{ props.code }</code>
+                <code>{props.code}</code>
               </HoverCardContent>
             </HoverCard>
           );
@@ -56,14 +60,11 @@ export default function MessageEmoji(props: { code: string }) {
               </span>
             </HoverCardTrigger>
             <HoverCardContent class="flex items-center gap-2 w-fit max-w-1/3">
-                <span
-                  class="inline-block text-center "
-                  style="font-size:24px;"
-                >
-                  {emojiData.unicode}
-                </span>
-                <code>{ props.code }</code>
-              </HoverCardContent>
+              <span class="inline-block text-center " style="font-size:24px;">
+                {emojiData.unicode}
+              </span>
+              <code>{props.code}</code>
+            </HoverCardContent>
           </HoverCard>
         );
       }}
