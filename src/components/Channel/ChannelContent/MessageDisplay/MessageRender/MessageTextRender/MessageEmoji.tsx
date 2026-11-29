@@ -17,7 +17,8 @@ export default function MessageEmoji(props: { code: string }) {
   // カスタム絵文字の追加・削除後にも再解決させるため length を source に含める
   const [emoji] = createResource(
     () => [props.code, storeCustomEmoji.length] as const,
-    ([code]) => useStoreCustomEmoji.getEmoji(code),
+    // 絵文字解決の失敗(IndexedDB障害等)は素テキスト表示にフォールバックさせる
+    ([code]) => useStoreCustomEmoji.getEmoji(code).catch(() => null),
   );
 
   const plainText = () => `:<${props.code}>`;
