@@ -42,6 +42,7 @@ export const routes: MockRoute[] = [
         userId: ctx.userId,
         createdAt: new Date().toISOString(),
         isEdited: false,
+        isPinned: false,
         isSystemMessage: false,
         replyingMessageId,
         MessageUrlPreview: [],

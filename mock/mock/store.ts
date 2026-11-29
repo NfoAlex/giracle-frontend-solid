@@ -146,6 +146,8 @@ export const serializeMessage = (
   }
   return {
     ...message,
+    // 実 backend は履歴・検索・単体取得でもピン留め状態を返す
+    isPinned: store.pins.some((pin) => pin.messageId === message.id),
     reactionSummary: [...summary.values()],
     MessageFileAttached: message.MessageFileAttached.map(
       (file) => store.files[file.id] ?? file,
