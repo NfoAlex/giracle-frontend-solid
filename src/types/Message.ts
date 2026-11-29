@@ -19,7 +19,7 @@ export interface IMessage {
 
 export interface IPin {
   channelId: string;
-  createdAt: Date;
+  createdAt: string;
   id: number;
   messageId: string;
   pinnedBy: string;
@@ -27,7 +27,7 @@ export interface IPin {
 
 export interface IMessageWithPinInfo extends IMessage {
   pinnedBy: string;
-  pinnedAt: Date;
+  pinnedAt: string;
 }
 
 export interface ICustomEmoji {
