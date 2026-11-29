@@ -120,7 +120,9 @@ export default function ChannelPins(props: {
                 </p>
               </span>
               <hr />
-              <MessageTextRender content={msg.content} />
+              <MessageTextRender
+                content={msg.content.length >= 150 ? `${msg.content.slice(0,300)}...` : msg.content}
+              />
               <span class="flex items-center">
                 <Button
                   onClick={(e) => {
