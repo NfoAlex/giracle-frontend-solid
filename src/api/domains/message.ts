@@ -143,7 +143,7 @@ export const message = {
       url: "/api/message/pin",
       method: "GET",
       query: {
-        messageId: p.channelId,
+        channelId: p.channelId,
         cursorMessageId: p.cursorMessageId,
         fetchLength: p.fetchLength,
       },
