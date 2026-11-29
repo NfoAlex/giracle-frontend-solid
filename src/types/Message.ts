@@ -2,6 +2,7 @@ export interface IMessage {
   channelId: string;
   content: string;
   isEdited: boolean;
+  isPinned: boolean;
   createdAt: string;
   id: string;
   isSystemMessage: false;
@@ -14,6 +15,19 @@ export interface IMessage {
     count: number;
     includingYou: boolean;
   }[];
+}
+
+export interface IPin {
+  channelId: string;
+  createdAt: Date;
+  id: number;
+  messageId: string;
+  pinnedBy: string;
+}
+
+export interface IMessageWithPinInfo extends IMessage {
+  pinnedBy: string;
+  pinnedAt: Date;
 }
 
 export interface ICustomEmoji {
