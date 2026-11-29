@@ -10,7 +10,7 @@ export default function WSUnpinned(dat: {
   messageId: string;
   channelId: string;
 }) {
-  console.log("WSUnpinned :: triggered dat->", dat);
+  //console.log("WSUnpinned :: triggered dat->", dat);
 
   let msgDataHolder: IMessage | undefined;
 

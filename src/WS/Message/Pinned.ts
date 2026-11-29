@@ -10,7 +10,7 @@ export default function WSPinned(dat: {
   messageId: string;
   channelId: string;
 }) {
-  console.log("WSPinned :: triggered dat->", dat);
+  //console.log("WSPinned :: triggered dat->", dat);
 
   let msgDataHolder: IMessage | undefined;
 
