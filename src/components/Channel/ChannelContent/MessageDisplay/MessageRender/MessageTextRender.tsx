@@ -3,6 +3,7 @@ import UserinfoModalWrapper from "~/components/unique/UserinfoModalWrapper.tsx";
 import { useStoreChannelInfo } from "~/stores/ChannelInfo.store.ts";
 import { storeMyUserinfo } from "~/stores/MyUserinfo.store.ts";
 import { useStoreUserinfo } from "~/stores/Userinfo.store.ts";
+import MessageEmoji from "./MessageTextRender/MessageEmoji";
 import MessageLink from "./MessageTextRender/MessageLink";
 
 const urlPattern =
@@ -11,11 +12,19 @@ const messageLinkPattern = /&<([a-f0-9-]+):([a-f0-9-]+)>/g;
 const mentionPattern = /@<([a-f0-9-]+)>/g;
 const channelPattern = /#<([a-f0-9-]+)>/g;
 const inlineCodePattern = /`([^`]+)`/g;
+// 入力側トリガー（:([A-Za-z0-9_+-]*)$）と同じ文字集合。カンマ・コロンを含むコードは対象外
+const emojiPattern = /:<([A-Za-z0-9_+-]+)>/g;
 
-type MatchType = "link" | "messageLink" | "userId" | "channel" | "inlineCode";
+type TMatchType =
+  | "link"
+  | "messageLink"
+  | "userId"
+  | "channel"
+  | "inlineCode"
+  | "emoji";
 interface IMatchObject {
   context: string;
-  type: MatchType;
+  type: TMatchType;
   index: number;
   idOrValue: string; // パース後の値 (URL, ID, コード内容)
 }
@@ -28,18 +37,15 @@ export default function MessageTextRender(props: { content: string }) {
     const contentObjectIndex: IMatchObject[] = [];
 
     // 表示コンテンツパターンのマッチを判別、追加するヘルパー関数
-    const findMatches = (regex: RegExp, type: MatchType) => {
-      let match;
-      // lastIndexをリセットして最初から検索
-      regex.lastIndex = 0;
-      while ((match = regex.exec(props.content)) !== null) {
+    const findMatches = (regex: RegExp, type: TMatchType) => {
+      for (const match of props.content.matchAll(regex)) {
         let idOrValue: string;
         switch (type) {
           case "link":
             idOrValue = match[0]; // リンクはそのまま
             break;
           case "messageLink":
-            idOrValue = match[1] + "/" + match[2]; // キャプチャグループ1 (チャンネルId) + "/" + キャプチャグループ2 (メッセージId)
+            idOrValue = `${match[1]}/${match[2]}`; // キャプチャグループ1 (チャンネルId) + "/" + キャプチャグループ2 (メッセージId)
             break;
           case "userId":
           case "channel":
@@ -47,6 +53,9 @@ export default function MessageTextRender(props: { content: string }) {
             break;
           case "inlineCode":
             idOrValue = match[1]; // キャプチャグループ1 (コード内容)
+            break;
+          case "emoji":
+            idOrValue = match[1]; // キャプチャグループ1 (コロンなしの絵文字コード)
             break;
           default:
             idOrValue = match[0]; // フォールバック
@@ -58,17 +67,21 @@ export default function MessageTextRender(props: { content: string }) {
           idOrValue: idOrValue,
         });
       }
+      regex.lastIndex = 0;
     };
 
     // パターンを検索
     findMatches(urlPattern, "link");
+    findMatches(inlineCodePattern, "inlineCode");
     findMatches(messageLinkPattern, "messageLink");
     findMatches(mentionPattern, "userId");
     findMatches(channelPattern, "channel");
-    findMatches(inlineCodePattern, "inlineCode");
+    findMatches(emojiPattern, "emoji");
 
-    // インデックスでソート
-    contentObjectIndex.sort((a, b) => a.index - b.index);
+    // インデックスでソート（同一起点は長いマッチ優先: インラインコードが内側の絵文字に勝つ）
+    contentObjectIndex.sort(
+      (a, b) => a.index - b.index || b.context.length - a.context.length,
+    );
 
     //レンダーするJSX用配列
     const messageRenderingFinal: JSX.Element[] = [];
@@ -77,6 +90,9 @@ export default function MessageTextRender(props: { content: string }) {
 
     // テキストとマッチ部分を交互に処理
     for (const obj of contentObjectIndex) {
+      // 先行マッチに内包される部分（インラインコード内の絵文字など）は捨てる
+      if (obj.index < lastProcessedIndex) continue;
+
       // マッチまでのテキスト部分を追加
       if (obj.index > lastProcessedIndex) {
         const textSegment = props.content.slice(lastProcessedIndex, obj.index);
@@ -146,6 +162,10 @@ export default function MessageTextRender(props: { content: string }) {
               {obj.idOrValue}
             </code>,
           );
+          break;
+
+        case "emoji":
+          messageRenderingFinal.push(<MessageEmoji code={obj.idOrValue} />);
           break;
       }
       lastProcessedIndex = obj.index + obj.context.length;
