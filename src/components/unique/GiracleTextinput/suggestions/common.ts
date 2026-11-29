@@ -12,6 +12,11 @@ import { getTriggerQuery, pmSchema, type TTriggerKind } from "../pmSchema.ts";
  */
 export type TChannelCandidate = Pick<IChannel, "id" | "name">;
 
+/** 絵文字候補の最小情報(解決済みの画像 URL または Unicode 文字を持つ) */
+export type TEmojiCandidate =
+  | { code: string; url: string }
+  | { code: string; unicode: string };
+
 /** 候補メニューの状態。kind ごとに候補配列を分けて持つ */
 export interface ISuggestionState {
   isEnabled: boolean;
@@ -19,7 +24,7 @@ export interface ISuggestionState {
   query: string;
   users: IUser[];
   channels: TChannelCandidate[];
-  emojiCodes: string[];
+  emojis: TEmojiCandidate[];
   selectIndex: number;
   /** 候補を検索した時点の channelId(切替検出用) */
   channelId: string | undefined;
@@ -33,7 +38,7 @@ export const EMPTY_SUGGESTION_STATE: ISuggestionState = {
   query: "",
   users: [],
   channels: [],
-  emojiCodes: [],
+  emojis: [],
   selectIndex: 0,
   channelId: undefined,
   isSearching: false,
@@ -42,7 +47,7 @@ export const EMPTY_SUGGESTION_STATE: ISuggestionState = {
 /** 現在のトリガー種別の候補件数 */
 export function candidateCount(state: ISuggestionState): number {
   if (state.kind === "channel") return state.channels.length;
-  if (state.kind === "emoji") return state.emojiCodes.length;
+  if (state.kind === "emoji") return state.emojis.length;
   return state.users.length;
 }
 

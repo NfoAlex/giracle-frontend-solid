@@ -1,6 +1,6 @@
 # GiracleTextinput — メンション入力
 
-ProseMirror ベースのテキスト入力。`@` / `#` / `:` でユーザー・チャンネル・カスタム絵文字の候補を出し、
+ProseMirror ベースのテキスト入力。`@` / `#` / `:` でユーザー・チャンネル・絵文字（標準＋カスタム）の候補を出し、
 選択すると確定する。表示は `@名前` / `#名前` / 絵文字画像（標準は Unicode）、送信時は
 `@<user-id>` / `#<channel-id>` / `:<code>` にシリアライズする。
 
@@ -59,9 +59,9 @@ flowchart LR
   B --> C{未確定トリガー?}
   C -- なし --> D["state = EMPTY_SUGGESTION_STATE"]
   C -- あり --> E["state = {isEnabled, kind, query, channelId,<br/>候補空, isSearching: kind===user}"]
-  E --> F["user: searchUser 200ms debounce<br/>emoji: store 同期フィルタ<br/>channel: store 即時 + リスト再取得"]
+  E --> F["user: searchUser 200ms debounce<br/>emoji: createEmojiSearch 200ms debounce<br/>channel: store 即時 + リスト再取得"]
   F --> G["api.user.list({username, joinedChannel})<br/>api.channel.list()"]
-  G --> H["state.users / channels / emojiCodes"]
+  G --> H["state.users / channels / emojis"]
   H --> I["MentionMenu 表示"]
   X["channelId 変更<br/>(createEffect)"] --> D
   I --> J{"Enter / クリック"}
@@ -69,11 +69,11 @@ flowchart LR
   K --> L["getMessageText<br/>mention → @&lt;user-id&gt; / channelMention → #&lt;channel-id&gt; / emoji → :&lt;code&gt;"]
 ```
 
-状態は `ISuggestionState`（`isEnabled` / `kind` / `query` / `users` / `channels` / `emojiCodes` /
+状態は `ISuggestionState`（`isEnabled` / `kind` / `query` / `users` / `channels` / `emojis` /
 `selectIndex` / `channelId` / `isSearching`）1 つだけ。`index.tsx` が signal を持ち、
 `dispatchTransaction` が更新する。`channelId` は候補を調べた時点のチャンネル（切替検出用）で、
 `createEffect` が切替時に即 `EMPTY_SUGGESTION_STATE` へ戻す。`isSearching` を立てるのは `user` だけで、
-`channel`（ストア同期フィルタ＋一覧の再取得）と `emoji`（ストア同期フィルタ）は立てない
+`channel`（ストア同期フィルタ＋一覧の再取得）と `emoji`（DB 検索）は立てない
 （候補 0 件でも送信を妨げない）。
 
 ## ファイルごとの役割
@@ -116,7 +116,8 @@ URL 範囲に `underline` クラス（Tailwind の `underline`）を付ける Pl
 
 ### `MentionMenu.tsx`
 
-表示専用コンポーネント。`items` / `selectIndex` / `onSelect` を受け取るだけ。
+表示専用コンポーネント。`items` / `selectIndex` / `onSelect` / `kind` を受け取るだけ。
+`kind` は上限案内文（先頭 30 件まで表示している旨）を出すかの判定にだけ使う。
 `onMouseDown` で `preventDefault` し、クリック時にエディタからフォーカスが外れないようにしている。
 
 ### `suggestions/`
@@ -138,10 +139,13 @@ URL 範囲に `underline` クラス（Tailwind の `underline`）を付ける Pl
   一覧APIは `ChannelViewableRole` 等を持たない軽量 DTO なので **共有ストアへは入れず**、
   候補の `id` / `name` だけを使う（`ChannelButtons` は `ChannelViewableRole` を
   無条件に読むため、部分データをストアへ入れると落ちる）。`channelMenuItem` / `insertChannelMention`.
-- `emoji.ts` — `searchEmojiCodes(query, ctx)`（`storeCustomEmoji` の `code` 部分一致・大小無視。
-  `useStoreCustomEmoji.getEmoji` で解決した画像 URL / Unicode をモジュール内 signal に溜める。
-  解決するのは候補の先頭 20 件まで（可視範囲の上から順にアイコンが埋まる）。保持件数も 20 件上限）/
-  `emojiMenuItem`（解決済みなら左アイコン、未解決は `:` バッジ）/ `insertEmoji`（`emoji` atom + 空白）。
+- `emoji.ts` — `createEmojiSearch(ctx)` がインスタンスごとのタイマーを持つ検索器
+  `{ search(query, channelId), dispose() }` を返す（通常クエリは 200ms debounce 後に
+  `emoji-picker-element` の DB で標準＋カスタムを検索し、空クエリや `_` のみのクエリは
+  `storeCustomEmoji` を同期フィルタして即座に返す。いずれも `EMOJI_CODE_PATTERN` 適合コードのみ対象とし、
+  小文字化したコードでカスタム優先の先勝ち重複排除を行い、解決済みの `url` / `unicode` を持つ先頭 30 件
+  （`MAX_EMOJI_ICONS`）を `state.emojis` に入れる）/
+  `emojiMenuItem`（`url` があれば左アイコン、なければ `unicode` バッジへ射影）/ `insertEmoji`（`emoji` atom + 空白）。
 
 トリガー種別を増やすときは、このディレクトリに `<domain>.ts`（`search<Kind>s(query, ctx)` と
 `*MenuItem` / `insert*`）を追加し、`common.ts` の `ISuggestionState` に候補配列を、
@@ -157,10 +161,10 @@ URL 範囲に `underline` クラス（Tailwind の `underline`）を付ける Pl
   `suggestions/*` の `*MenuItem` に委譲する。
 - `searchContext` — ドメイン検索が結果を反映する唯一の口。種別・クエリ・`channelId` が現在の
   state と一致するときだけ patch を適用する（古い応答・切替後の結果はここで捨てる）。
-- `userSearch`（`createUserSearch(searchContext)`）— debounce と watchdog のタイマーはこの
-  インスタンスが持ち、`onCleanup` で `dispose()` する。debounce/watchdog が要るのは `user` だけ。
+- `userSearch` / `channelSearch` / `emojiSearch`（`create*Search(searchContext)`）— debounce
+  （`user` は watchdog も）のタイマーは各インスタンスが持ち、`onCleanup` で `dispose()` する。
 - 検索の実行は `syncSuggestionState` から各ドメイン（`userSearch.search` /
-  `channelSearch.search` / `searchEmojiCodes`）へ 1 行ずつ委譲するだけ。
+  `channelSearch.search` / `emojiSearch.search`）へ 1 行ずつ委譲するだけ。
 - `handleKeyDown` の分岐（上から順）:
   1. `view.composing` なら `false`（IME 変換中のキーは一切触らない）。
   2. `Enter` — メニュー有効かつ候補ありなら `kind` ごとに確定（`user` / `channel` はチップ + 空白、
@@ -168,7 +172,7 @@ URL 範囲に `underline` クラス（Tailwind の `underline`）を付ける Pl
      誤送信を防ぐ（`isSearching` が false なら通常送信へ流す）。未消費の `Enter` は送信: Shift+Enter は `splitBlock` で改行（選択範囲削除・scrollIntoView 付き）、`sendWithCtrlKey()` が
      true なら Ctrl 必須、本文が空白のみで `canSendEmpty()` が false なら何もしない。送信後は
      無条件に本文をクリアする（`ChannelTextInput` の `sendMsg` と同じ）。
-  3. `ArrowUp` / `ArrowDown` — メニュー有効かつ `kind` の候補（`users` / `channels` / `emojiCodes`）が
+  3. `ArrowUp` / `ArrowDown` — メニュー有効かつ `kind` の候補（`users` / `channels` / `emojis`）が
      1 件以上のときだけ選択移動。それ以外は `false` を
      返し、親（`ChannelContents`）の ArrowUp 編集ショートカットへ流す。
   4. `Escape` — メニューを閉じる。

@@ -1,77 +1,135 @@
+import type { Emoji } from "emoji-picker-element/shared.js";
 import type { EditorView } from "prosemirror-view";
-import { createSignal } from "solid-js";
-import {
-  storeCustomEmoji,
-  useStoreCustomEmoji,
-} from "~/stores/CustomEmoji.store.ts";
+import { emojiDB, storeCustomEmoji } from "~/stores/CustomEmoji.store.ts";
 import type { IMentionMenuItem } from "../MentionMenu.tsx";
-import { pmSchema } from "../pmSchema.ts";
-import { type ISearchContext, insertChip } from "./common.ts";
+import { EMOJI_CODE_PATTERN, pmSchema } from "../pmSchema.ts";
+import {
+  type ISearchContext,
+  insertChip,
+  type TEmojiCandidate,
+} from "./common.ts";
 
-/** メニュー左に出す絵文字の表示データ(コード→画像URL or Unicode) */
-type TEmojiIcon = { url: string } | { unicode: string };
+/** 候補として表示する絵文字数の上限 */
+export const MAX_EMOJI_ICONS = 30;
 
-/** 解決して保持する絵文字数の上限(メニューの可視範囲の先頭から埋める) */
-const MAX_EMOJI_ICONS = 20;
-
-// 解決済みの絵文字表示。signal なのは MentionMenu の再描画トリガを兼ねるため
-const [emojiIcons, setEmojiIcons] = createSignal<Record<string, TEmojiIcon>>(
-  {},
-);
+const EMOJI_SEARCH_DEBOUNCE_MS = 200;
 
 /**
- * 候補の先頭 MAX_EMOJI_ICONS 件の絵文字を解決する(解決済みは再取得しない)
- * 候補はメニュー表示順なので、可視範囲の上位からアイコンが埋まる
+ * emojiDB.getEmojiBySearchQuery がトークン空配列で TypeError を投げるクエリ
+ * (空文字や `_` のみ)かどうかを判定する
  */
-const resolveEmojiIcons = (codes: string[]): void => {
-  const resolved = emojiIcons();
-  for (const code of codes.slice(0, MAX_EMOJI_ICONS)) {
-    if (code in resolved) continue;
+export const isSyncOnlyEmojiQuery = (query: string): boolean =>
+  !/[A-Za-z0-9+-]/.test(query);
 
-    useStoreCustomEmoji
-      .getEmoji(code)
-      .then((emoji) => {
-        if (!emoji) return;
+/**
+ * カスタム絵文字一覧から有効コードのみを小文字重複排除・部分一致で絞り込む
+ */
+export const filterCustomEmojis = (
+  source: readonly { code: string }[],
+  query: string,
+): TEmojiCandidate[] => {
+  const emojis: TEmojiCandidate[] = [];
+  const seen = new Set<string>();
+  for (const e of source) {
+    if (!EMOJI_CODE_PATTERN.test(e.code)) continue;
+    const key = e.code.toLowerCase();
+    if (query !== "" && !key.includes(query.toLowerCase())) continue;
+    if (seen.has(key)) continue;
+    seen.add(key);
 
-        const icon: TEmojiIcon =
-          "url" in emoji ? { url: emoji.url } : { unicode: emoji.unicode };
-        setEmojiIcons((prev) => {
-          if (code in prev) return prev;
-
-          const next = { ...prev, [code]: icon };
-          // 古い解決結果から捨てて保持件数を上限内に保つ
-          const keys = Object.keys(next);
-          for (const key of keys.slice(0, keys.length - MAX_EMOJI_ICONS)) {
-            delete next[key];
-          }
-          return next;
-        });
-      })
-      .catch(() => {
-        // 解決失敗は `:` バッジのまま(次の検索で再試行される)
-      });
+    emojis.push({ code: e.code, url: `/api/server/custom-emoji/${e.code}` });
+    if (emojis.length === MAX_EMOJI_ICONS) break;
   }
+  return emojis;
 };
 
-/** カスタム絵文字候補を state へ反映する(コード部分一致・大小無視・同期のみ) */
-export const searchEmojiCodes = (query: string, ctx: ISearchContext): void => {
-  const lower = query.toLowerCase();
-  const emojiCodes = storeCustomEmoji
-    .filter((e) => e.code.toLowerCase().includes(lower))
-    .map((e) => e.code);
-  resolveEmojiIcons(emojiCodes);
-  ctx.apply("emoji", query, {
-    emojiCodes,
-    selectIndex: 0,
-    isSearching: false,
-  });
+/**
+ * emojiDB の検索結果から有効コードを取り、小文字重複排除して先頭 MAX_EMOJI_ICONS 件へ絞る
+ * (カスタムは標準ショートコードを上書きできるため同名コードが2件返る。先勝ちで除く)
+ */
+export const pickEmojiCandidates = (
+  results: readonly Emoji[],
+): TEmojiCandidate[] => {
+  const emojis: TEmojiCandidate[] = [];
+  const seen = new Set<string>();
+  for (const e of results) {
+    const code = e.shortcodes?.find((s) => EMOJI_CODE_PATTERN.test(s));
+    if (!code) continue;
+    const key = code.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    emojis.push(
+      "url" in e ? { code, url: e.url } : { code, unicode: e.unicode },
+    );
+    if (emojis.length === MAX_EMOJI_ICONS) break;
+  }
+  return emojis;
 };
 
-export const emojiMenuItem = (code: string): IMentionMenuItem => {
-  const icon = emojiIcons()[code];
+/**
+ * 絵文字候補の検索器を作る
+ * debounce のタイマーをインスタンスごとに閉じ込めるためファクトリにする
+ */
+export const createEmojiSearch = (ctx: ISearchContext) => {
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /**
+   * カスタム絵文字と標準絵文字を検索し state へ反映する。
+   * 標準絵文字は code を持たないため shortcode を code として使う
+   * (受信側も `:<shortcode>` を emojiDB で解決する)。
+   */
+  const search = (query: string, channelId: string | undefined): void => {
+    clearTimeout(searchTimer);
+
+    // 空クエリや `_` のみは getEmojiBySearchQuery が throw するため同期でカスタム絵文字を出す
+    if (isSyncOnlyEmojiQuery(query)) {
+      ctx.apply("emoji", query, {
+        emojis: filterCustomEmojis(storeCustomEmoji, query),
+        selectIndex: 0,
+        isSearching: false,
+      });
+      return;
+    }
+
+    searchTimer = setTimeout(() => {
+      // 切替後の channelId と異なる = 古いチャンネル向けの検索なので破棄
+      if (ctx.channelId() !== channelId) return;
+
+      emojiDB
+        .getEmojiBySearchQuery(query)
+        .then((results) => {
+          ctx.apply("emoji", query, {
+            emojis: pickEmojiCandidates(results),
+            selectIndex: 0,
+            isSearching: false,
+          });
+        })
+        .catch((e) => {
+          console.error("EMOJI_SEARCH :: e->", e);
+          // isSearching を戻さないと Enter が握りつぶされ続ける
+          ctx.apply("emoji", query, {
+            emojis: [],
+            selectIndex: 0,
+            isSearching: false,
+          });
+        });
+    }, EMOJI_SEARCH_DEBOUNCE_MS);
+  };
+
+  const dispose = (): void => {
+    clearTimeout(searchTimer);
+  };
+
+  return { search, dispose };
+};
+
+export const emojiMenuItem = (emoji: TEmojiCandidate): IMentionMenuItem => {
   // バッジ側で `:` を出すため、ラベルは素のコード名にする(二重コロン回避)
-  if (icon && "url" in icon) return { id: code, name: code, iconUrl: icon.url };
-  return { id: code, name: code, fallbackGlyph: icon?.unicode ?? ":" };
+  if ("url" in emoji) {
+    return { id: emoji.code, name: emoji.code, iconUrl: emoji.url };
+  }
+  return { id: emoji.code, name: emoji.code, fallbackGlyph: emoji.unicode };
 };
 
 /**

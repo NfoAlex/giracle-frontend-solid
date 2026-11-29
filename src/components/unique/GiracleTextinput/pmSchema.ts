@@ -85,7 +85,7 @@ const channelMentionSpec: NodeSpec = {
 };
 
 /** 絵文字コードはサジェストのトリガー文字集合と同じ(受信側 emojiPattern と一致) */
-const EMOJI_CODE_PATTERN = /^[A-Za-z0-9_+-]{1,64}$/;
+export const EMOJI_CODE_PATTERN = /^[A-Za-z0-9_+-]{1,64}$/;
 
 const emojiSpec: NodeSpec = {
   inline: true,

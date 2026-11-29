@@ -42,9 +42,9 @@ import {
   type ISuggestionState,
 } from "./suggestions/common.ts";
 import {
+  createEmojiSearch,
   emojiMenuItem,
   insertEmoji,
-  searchEmojiCodes,
 } from "./suggestions/emoji.ts";
 import {
   createUserSearch,
@@ -119,13 +119,16 @@ export default function GiracleTextinput(props: {
     setSuggestionState(EMPTY_SUGGESTION_STATE);
   });
 
+  const menuKind = createMemo(() => suggestionState().kind);
+  const menuUsers = createMemo(() => suggestionState().users);
+  const menuChannels = createMemo(() => suggestionState().channels);
+  const menuEmojis = createMemo(() => suggestionState().emojis);
   const menuItems = createMemo(() => {
-    const current = suggestionState();
-    if (current.kind === "channel")
-      return current.channels.map(channelMenuItem);
-    if (current.kind === "emoji") return current.emojiCodes.map(emojiMenuItem);
+    const kind = menuKind();
+    if (kind === "channel") return menuChannels().map(channelMenuItem);
+    if (kind === "emoji") return menuEmojis().map(emojiMenuItem);
 
-    return current.users.map(userMenuItem);
+    return menuUsers().map(userMenuItem);
   });
 
   /** ドメイン検索が結果を反映する口。古い結果・切替後の結果はここで捨てる */
@@ -147,6 +150,7 @@ export default function GiracleTextinput(props: {
   // debounce/watchdog のタイマーはインスタンスごとに持つ
   const userSearch = createUserSearch(searchContext);
   const channelSearch = createChannelSearch(searchContext);
+  const emojiSearch = createEmojiSearch(searchContext);
 
   /** カーソル直前の未確定トリガーをメニュー状態へ反映する */
   const syncSuggestionState = (state: EditorState) => {
@@ -171,16 +175,16 @@ export default function GiracleTextinput(props: {
       query: found.query,
       users: [],
       channels: [],
-      emojiCodes: [],
+      emojis: [],
       selectIndex: 0,
       channelId,
-      // isSearching を立てるのは user だけ(Enter 消費の判定に使う)
-      isSearching: found.kind === "user",
+      // isSearching を立てるのは非同期検索の user / emoji(Enter 消費の判定に使う)
+      isSearching: found.kind === "user" || found.kind === "emoji",
     });
     if (found.kind === "user") userSearch.search(found.query, channelId);
     else if (found.kind === "channel")
       channelSearch.search(found.query, channelId);
-    else searchEmojiCodes(found.query, searchContext);
+    else emojiSearch.search(found.query, channelId);
   };
 
   const dispatchTransaction = (tr: Transaction) => {
@@ -225,9 +229,9 @@ export default function GiracleTextinput(props: {
             inserted = true;
           }
         } else if (current.kind === "emoji") {
-          const code = current.emojiCodes[index];
-          if (code) {
-            insertEmoji(view, code);
+          const emoji = current.emojis[index];
+          if (emoji) {
+            insertEmoji(view, emoji.code);
             inserted = true;
           }
         }
@@ -410,6 +414,7 @@ export default function GiracleTextinput(props: {
   onCleanup(() => {
     userSearch.dispose();
     channelSearch.dispose();
+    emojiSearch.dispose();
     view?.destroy();
   });
 
@@ -435,6 +440,7 @@ export default function GiracleTextinput(props: {
             setSuggestionState(EMPTY_SUGGESTION_STATE);
           }}
           displayBottom={props.displayMentionAtBottom}
+          kind={suggestionState().kind}
         />
       </Show>
     </div>

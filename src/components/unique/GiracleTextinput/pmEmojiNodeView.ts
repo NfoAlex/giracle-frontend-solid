@@ -12,7 +12,7 @@ const UNICODE_CLASS = "h-5 w-5 inline-block text-center align-[-0.15em]";
  */
 export function emojiNodeView(initialNode: PMNode): NodeView {
   const dom = document.createElement("span");
-  dom.className = "mx-px inline-block align-[-0.15em]";
+  dom.className = "mx-px inline-block h-5";
   dom.contentEditable = "false";
 
   let code = "";
@@ -33,7 +33,6 @@ export function emojiNodeView(initialNode: PMNode): NodeView {
         if ("url" in emoji) {
           const img = document.createElement("img");
           img.src = emoji.url;
-          img.alt = nextCode;
           img.draggable = false;
           img.className = IMG_CLASS;
           dom.append(img);
