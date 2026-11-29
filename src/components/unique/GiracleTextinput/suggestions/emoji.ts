@@ -40,10 +40,13 @@ const resolveEmojiIcons = (codes: string[]): void => {
           if (code in prev) return prev;
 
           const next = { ...prev, [code]: icon };
-          // 古い解決結果から捨てて保持件数を上限内に保つ
+          // 古い解決結果から捨てて保持件数を上限内に保つ。
+          // 負の end は slice が末尾基準になるため、超過時だけ削除する
           const keys = Object.keys(next);
-          for (const key of keys.slice(0, keys.length - MAX_EMOJI_ICONS)) {
-            delete next[key];
+          if (keys.length > MAX_EMOJI_ICONS) {
+            for (const key of keys.slice(0, keys.length - MAX_EMOJI_ICONS)) {
+              delete next[key];
+            }
           }
           return next;
         });
