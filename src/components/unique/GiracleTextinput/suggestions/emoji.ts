@@ -1,6 +1,7 @@
 import type { EditorView } from "prosemirror-view";
 import { createSignal } from "solid-js";
 import {
+  emojiDB,
   storeCustomEmoji,
   useStoreCustomEmoji,
 } from "~/stores/CustomEmoji.store.ts";
@@ -53,18 +54,48 @@ const resolveEmojiIcons = (codes: string[]): void => {
   }
 };
 
-/** カスタム絵文字候補を state へ反映する(コード部分一致・大小無視・同期のみ) */
+/**
+ * カスタム絵文字と標準絵文字を emoji-picker-element の DB で検索し state へ反映する。
+ * 標準絵文字は code を持たないため shortcode を code として使う
+ * (受信側も `:<shortcode>` を emojiDB で解決する)。
+ */
 export const searchEmojiCodes = (query: string, ctx: ISearchContext): void => {
-  const lower = query.toLowerCase();
-  const emojiCodes = storeCustomEmoji
-    .filter((e) => e.code.toLowerCase().includes(lower))
-    .map((e) => e.code);
-  resolveEmojiIcons(emojiCodes);
-  ctx.apply("emoji", query, {
-    emojiCodes,
-    selectIndex: 0,
-    isSearching: false,
-  });
+  // 空クエリは getEmojiBySearchQuery が throw するため、カスタム絵文字全件を出す
+  if (query === "") {
+    const emojiCodes = storeCustomEmoji.map((e) => e.code);
+    resolveEmojiIcons(emojiCodes);
+    ctx.apply("emoji", query, {
+      emojiCodes,
+      selectIndex: 0,
+      isSearching: false,
+    });
+    return;
+  }
+
+  emojiDB
+    .getEmojiBySearchQuery(query)
+    .then((emojis) => {
+      // カスタムは name、標準は shortcodes がコード。標準の幾つかは code 無しで落とす
+      const emojiCodes = emojis
+        .slice(0, MAX_EMOJI_ICONS)
+        .map((e) => e.shortcodes?.[0] ?? ("name" in e ? e.name : undefined))
+        .filter((code): code is string => code !== undefined);
+      resolveEmojiIcons(emojiCodes);
+      ctx.apply("emoji", query, {
+        emojiCodes,
+        selectIndex: 0,
+        isSearching: false,
+      });
+    })
+    .catch((e) => {
+      console.error("EMOJI_SEARCH :: e->", e);
+      // isSearching を戻さないと Enter が握りつぶされ続ける
+      ctx.apply("emoji", query, {
+        emojiCodes: [],
+        selectIndex: 0,
+        isSearching: false,
+      });
+    });
 };
 
 export const emojiMenuItem = (code: string): IMentionMenuItem => {
