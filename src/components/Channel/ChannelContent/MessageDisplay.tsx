@@ -98,7 +98,7 @@ export default function MessageDisplay(props: {
         //ピン留め
         props.message.isPinned && (
           <div
-            class="ml-auto mt-1 flex items-center gap-2 font-bold"
+            class="px-2 ml-auto mt-1 flex items-center gap-2 font-bold"
             style={"width: calc(100% - 45px);"}
           >
             <IconPin size={"16"} />
