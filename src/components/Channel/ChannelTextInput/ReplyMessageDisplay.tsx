@@ -28,6 +28,7 @@ export default function ReplyMessageDisplay(props: {
       userId: "",
       content: "存在しないメッセージ",
       isEdited: false,
+      isPinned: false,
       createdAt: "",
       isSystemMessage: false,
       MessageUrlPreview: [],

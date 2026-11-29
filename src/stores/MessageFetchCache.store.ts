@@ -7,6 +7,7 @@ const messageHolder: IMessage = {
   channelId: "",
   content: "",
   isEdited: false,
+  isPinned: false,
   createdAt: "",
   id: "",
   isSystemMessage: false,
