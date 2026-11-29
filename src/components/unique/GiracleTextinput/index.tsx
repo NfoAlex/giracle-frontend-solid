@@ -435,6 +435,7 @@ export default function GiracleTextinput(props: {
             setSuggestionState(EMPTY_SUGGESTION_STATE);
           }}
           displayBottom={props.displayMentionAtBottom}
+          kind={suggestionState().kind}
         />
       </Show>
     </div>

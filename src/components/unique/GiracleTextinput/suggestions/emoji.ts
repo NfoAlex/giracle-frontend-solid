@@ -13,7 +13,7 @@ import { type ISearchContext, insertChip } from "./common.ts";
 type TEmojiIcon = { url: string } | { unicode: string };
 
 /** 解決して保持する絵文字数の上限(メニューの可視範囲の先頭から埋める) */
-const MAX_EMOJI_ICONS = 20;
+export const MAX_EMOJI_ICONS = 30;
 
 // 解決済みの絵文字表示。signal なのは MentionMenu の再描画トリガを兼ねるため
 const [emojiIcons, setEmojiIcons] = createSignal<Record<string, TEmojiIcon>>(

@@ -1,5 +1,7 @@
 import { For, Show } from "solid-js";
 import { Card } from "~/components/ui/card.tsx";
+import type { TTriggerKind } from "./pmSchema";
+import { MAX_EMOJI_ICONS } from "./suggestions/emoji";
 
 export interface IMentionMenuItem {
   id: string;
@@ -13,6 +15,7 @@ export default function MentionMenu(props: {
   items: IMentionMenuItem[];
   selectIndex: number;
   onSelect: (item: IMentionMenuItem) => void;
+  kind: TTriggerKind | null;
   displayBottom?: boolean;
 }) {
   return (
@@ -55,6 +58,15 @@ export default function MentionMenu(props: {
             </button>
           )}
         </For>
+
+        <Show
+          when={props.kind === "emoji" && props.items.length >= MAX_EMOJI_ICONS}
+        >
+          <p class="text-secondary">
+            先頭{MAX_EMOJI_ICONS}
+            件まで表示しています。検索語を追加すると絞り込めます。
+          </p>
+        </Show>
       </Card>
     </div>
   );
