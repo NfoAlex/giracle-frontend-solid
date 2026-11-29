@@ -93,8 +93,12 @@ export const channel = {
       label: "CHANNEL_LEAVE",
     }),
 
+  // 一覧は ChannelViewableRole 等を持たない軽量 DTO。完全な情報は getInfo で取得する
   list: () =>
-    FETCH_CLIENT<{ message: "Channel list ready"; data: IChannel[] }>({
+    FETCH_CLIENT<{
+      message: "Channel list ready";
+      data: Omit<IChannel, "ChannelViewableRole">[];
+    }>({
       url: "/api/channel/list",
       method: "GET",
       label: "CHANNEL_LIST",

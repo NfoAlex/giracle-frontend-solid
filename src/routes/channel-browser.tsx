@@ -22,7 +22,9 @@ import type { IChannel } from "~/types/Channel.ts";
 
 export default function ChannelBrowser() {
   const [processing, setProcessing] = createSignal(true);
-  const [channels, setChannels] = createSignal<IChannel[]>([]);
+  const [channels, setChannels] = createSignal<
+    Omit<IChannel, "ChannelViewableRole">[]
+  >([]);
   const [displayArchived, setDisplayArchived] = createSignal(false);
 
   /**
