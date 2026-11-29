@@ -173,7 +173,7 @@ export default function GiracleTextinput(props: {
       emojiCodes: [],
       selectIndex: 0,
       channelId,
-      // 非同期検索が走るのは user だけ(Enter 消費の判定に使う)
+      // isSearching を立てるのは user だけ(Enter 消費の判定に使う)
       isSearching: found.kind === "user",
     });
     if (found.kind === "user") userSearch.search(found.query, channelId);
