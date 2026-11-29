@@ -5,6 +5,7 @@ import { api } from "~/api/index.ts";
 import { Avatar, AvatarImage } from "~/components/ui/avatar.tsx";
 import { Button } from "~/components/ui/button";
 import { Card } from "~/components/ui/card.tsx";
+import { showToast } from "~/components/ui/toast.tsx";
 import { useStoreUserinfo } from "~/stores/Userinfo.store.ts";
 import type { IMessageWithPinInfo } from "~/types/Message.ts";
 import MessageTextRender from "../../ChannelContent/MessageDisplay/MessageRender/MessageTextRender.tsx";
@@ -43,7 +44,10 @@ export default function ChannelPins(props: {
           setHasMore(false);
         }
       })
-      .catch((e) => console.error("ChannePins :: fetchPins : e", e))
+      .catch((e) => {
+        console.error("ChannelPins :: fetchPins : e", e);
+        showToast({ title: "ピン一覧の取得に失敗しました", variant: "error" });
+      })
       .finally(() => setProcessing(false));
   };
 
@@ -54,7 +58,10 @@ export default function ChannelPins(props: {
       .then(() => {
         setPins((prev) => prev.filter((msg) => msg.id !== messageId));
       })
-      .catch((e) => console.error("ChannelPins :: Unpin : e", { e }))
+      .catch((e) => {
+        console.error("ChannelPins :: Unpin : e", e);
+        showToast({ title: "ピンを外せませんでした", variant: "error" });
+      })
       .finally(() => setProcessing(false));
   };
 

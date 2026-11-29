@@ -11,6 +11,7 @@ import { createSignal } from "solid-js";
 import { api } from "~/api/index.ts";
 import { Button } from "~/components/ui/button.tsx";
 import { Card } from "~/components/ui/card.tsx";
+import { showToast } from "~/components/ui/toast.tsx";
 import {
   storeMyUserinfo,
   useStoreMyUserinfo,
@@ -25,6 +26,7 @@ export default function HoverMenu(props: {
   onReacting: (mode: boolean) => void;
 }) {
   const [openEmoji, setOpenEmoji] = createSignal(false);
+  const [pinProcessing, setPinProcessing] = createSignal(false);
 
   /**
    * メッセージの削除
@@ -61,16 +63,25 @@ export default function HoverMenu(props: {
   };
 
   const updatePin = async () => {
-    if (props.message.isPinned) {
-      await api.message
-        .pinRemove({ messageId: props.message.id })
-        .catch((e) => console.error("HoverMenu :: updatePin : e", e));
-      return;
-    }
+    if (pinProcessing()) return;
+    setPinProcessing(true);
 
-    await api.message
-      .pinIt({ messageId: props.message.id })
-      .catch((e) => console.error("HoverMenu :: updatePin : e", e));
+    try {
+      if (props.message.isPinned) {
+        await api.message.pinRemove({ messageId: props.message.id });
+      } else {
+        await api.message.pinIt({ messageId: props.message.id });
+      }
+    } catch (e) {
+      console.error("HoverMenu :: updatePin : e", e);
+      showToast({
+        title: "ピン操作に失敗しました",
+        description: "再試行してください。",
+        variant: "error",
+      });
+    } finally {
+      setPinProcessing(false);
+    }
   };
 
   return (
@@ -113,6 +124,7 @@ export default function HoverMenu(props: {
         variant={"ghost"}
         class={"w-8 h-8"}
         title={props.message.isPinned ? "ピン留めを外す" : "ピン留めする"}
+        disabled={pinProcessing()}
       >
         {props.message.isPinned ? <IconPinnedOff /> : <IconPin />}
       </Button>
