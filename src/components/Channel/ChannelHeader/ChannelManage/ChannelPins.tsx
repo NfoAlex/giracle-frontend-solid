@@ -10,6 +10,8 @@ import { useStoreUserinfo } from "~/stores/Userinfo.store.ts";
 import type { IMessageWithPinInfo } from "~/types/Message.ts";
 import MessageTextRender from "../../ChannelContent/MessageDisplay/MessageRender/MessageTextRender.tsx";
 
+const PIN_PAGE_SIZE = 30;
+
 export default function ChannelPins(props: {
   channelId: string;
   onJump?: () => void;
@@ -30,6 +32,7 @@ export default function ChannelPins(props: {
       .pinList({
         channelId: props.channelId,
         cursorMessageId: cursorMessageId,
+        fetchLength: PIN_PAGE_SIZE,
       })
       .then((r) => {
         if (reset) {
@@ -38,7 +41,7 @@ export default function ChannelPins(props: {
           setPins([...pins(), ...r.data]);
         }
 
-        if (r.data.length === 30) {
+        if (r.data.length === PIN_PAGE_SIZE) {
           setHasMore(true);
         } else {
           setHasMore(false);
