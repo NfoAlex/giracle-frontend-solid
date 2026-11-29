@@ -45,7 +45,7 @@ export default function ChannelPins(props: { channelId: string }) {
   onMount(() => fetchPins(undefined, true));
 
   return (
-    <div class="h-full flex flex-col gap-2">
+    <div class="h-full min-h-0 flex flex-col gap-2">
       <Button
         onClick={() => fetchPins(undefined, true)}
         variant={"secondary"}
@@ -57,7 +57,7 @@ export default function ChannelPins(props: { channelId: string }) {
         再取得
       </Button>
 
-      <Card class={"h-full p-2 flex flex-col gap-2"}>
+      <Card class={"min-h-0 flex-1 p-2 flex flex-col gap-2 overflow-y-auto"}>
         <Show when={processing()}>
           <p class="text-center">取得中...</p>
         </Show>
