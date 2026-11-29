@@ -73,6 +73,17 @@ export default function ChannelPins(props: {
     props.onJump?.();
   };
 
+  const getTrimmedContent = (content: string) => {
+    const lines = content.split("\n");
+    if (lines.length >= 5) return `${lines.slice(0,5).join("\n")}...`;
+
+    if (content.length >= 300) {
+      return content.slice(0,300);
+    }
+
+    return content;
+  };
+
   onMount(() => fetchPins(undefined, true));
 
   return (
@@ -121,7 +132,7 @@ export default function ChannelPins(props: {
               </span>
               <hr />
               <MessageTextRender
-                content={msg.content.length >= 150 ? `${msg.content.slice(0,300)}...` : msg.content}
+                content={(() =>getTrimmedContent(msg.content))()}
               />
               <span class="flex items-center">
                 <Button
