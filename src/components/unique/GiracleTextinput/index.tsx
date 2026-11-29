@@ -32,8 +32,8 @@ import {
 import { urlUnderlinePlugin } from "./pmUrlUnderline.ts";
 import {
   channelMenuItem,
+  createChannelSearch,
   insertChannelMention,
-  searchChannels,
 } from "./suggestions/channel.ts";
 import {
   candidateCount,
@@ -146,6 +146,7 @@ export default function GiracleTextinput(props: {
 
   // debounce/watchdog のタイマーはインスタンスごとに持つ
   const userSearch = createUserSearch(searchContext);
+  const channelSearch = createChannelSearch(searchContext);
 
   /** カーソル直前の未確定トリガーをメニュー状態へ反映する */
   const syncSuggestionState = (state: EditorState) => {
@@ -178,7 +179,7 @@ export default function GiracleTextinput(props: {
     });
     if (found.kind === "user") userSearch.search(found.query, channelId);
     else if (found.kind === "channel")
-      searchChannels(found.query, searchContext);
+      channelSearch.search(found.query, channelId);
     else searchEmojiCodes(found.query, searchContext);
   };
 
@@ -408,6 +409,7 @@ export default function GiracleTextinput(props: {
 
   onCleanup(() => {
     userSearch.dispose();
+    channelSearch.dispose();
     view?.destroy();
   });
 

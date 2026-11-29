@@ -131,9 +131,10 @@ URL 範囲に `underline` クラス（Tailwind の `underline`）を付ける Pl
 - `user.ts` — `createUserSearch(ctx)` がインスタンスごとのタイマーを持つ検索器
   `{ search(query, channelId), dispose() }` を返す（200ms debounce・3 秒 watchdog・
   古いチャンネル向けの破棄）。`userMenuItem` / `insertUserMention`。
-- `channel.ts` — `searchChannels(query, ctx)`（`storeChannelInfo` を名前部分一致で即時反映し、
-  その後 `api.channel.list()` をクエリ確定ごとに毎回取得して再反映する（キャッシュ無し＝
-  チャンネルの新設・改名・削除が反映される。並行応答は `ctx.apply` の一致判定で捨てられる）。
+- `channel.ts` — `createChannelSearch(ctx)` がインスタンスごとのタイマーを持つ検索器
+  `{ search(query, channelId), dispose() }` を返す（`storeChannelInfo` を名前部分一致で即時表示し、
+  200ms debounce 後に `api.channel.list()` で再取得、成功時は一覧APIを正とする＝
+  削除・改名が反映され、古い応答は `ctx.apply` の一致判定で捨てられる）。
   一覧APIは `ChannelViewableRole` 等を持たない軽量 DTO なので **共有ストアへは入れず**、
   候補の `id` / `name` だけを使う（`ChannelButtons` は `ChannelViewableRole` を
   無条件に読むため、部分データをストアへ入れると落ちる）。`channelMenuItem` / `insertChannelMention`.

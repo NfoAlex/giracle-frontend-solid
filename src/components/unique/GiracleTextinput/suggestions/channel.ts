@@ -9,31 +9,55 @@ import {
   type TChannelCandidate,
 } from "./common.ts";
 
-/** チャンネル候補を state へ反映する(ストア同期フィルタ・候補0件でも送信は妨げない) */
-export const searchChannels = (query: string, ctx: ISearchContext): void => {
+/** チャンネル候補を大文字小文字無視の名前部分一致で絞り込み、必要最小限の形式へ射影する */
+const filterChannels = (
+  source: readonly TChannelCandidate[],
+  query: string,
+): TChannelCandidate[] => {
   const lower = query.toLowerCase();
-  const apply = (extra: TChannelCandidate[]) => {
-    const seen = new Set<string>();
-    const channels: TChannelCandidate[] = [];
-    // 共有ストア(完全な情報)を優先し、一覧APIの結果で補完する
-    for (const c of [...Object.values(storeChannelInfo), ...extra]) {
-      if (seen.has(c.id) || !c.name.toLowerCase().includes(lower)) continue;
-      seen.add(c.id);
-      channels.push({ id: c.id, name: c.name });
-    }
-    ctx.apply("channel", query, {
-      channels,
-      selectIndex: 0,
-      isSearching: false,
-    });
+  return source
+    .filter((c) => c.name.toLowerCase().includes(lower))
+    .map((c) => ({ id: c.id, name: c.name }));
+};
+
+/**
+ * チャンネル候補の検索器を作る
+ * debounce のタイマーをインスタンスごとに閉じ込めるためファクトリにする
+ */
+export const createChannelSearch = (ctx: ISearchContext) => {
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** 候補を state へ反映する(候補0件でも送信は妨げない) */
+  const search = (query: string, channelId: string | undefined) => {
+    const apply = (source: readonly TChannelCandidate[]) => {
+      ctx.apply("channel", query, {
+        channels: filterChannels(source, query),
+        selectIndex: 0,
+        isSearching: false,
+      });
+    };
+
+    // 取得前だけ共有ストアで即時表示する
+    apply(Object.values(storeChannelInfo));
+    clearTimeout(searchTimer);
+    // 入力毎のAPI発火を避けるため200msでdebounceする
+    searchTimer = setTimeout(() => {
+      // 切替後の channelId と異なる = 古いチャンネル向けの検索なので破棄
+      if (ctx.channelId() !== channelId) return;
+
+      api.channel
+        .list()
+        // API 成功時は一覧を正とする(ストアを混ぜない＝削除・改名が反映される)
+        .then((r) => apply(r.data))
+        .catch((e) => console.error("MENTION_CHANNEL_LIST :: e->", e));
+    }, 200);
   };
-  apply([]);
-  // 毎回取得し直す(チャンネルの新設・改名・削除をキャッシュ無しで反映する)。
-  // 古い応答は ctx.apply の kind/query/channelId 一致判定が捨てる
-  api.channel
-    .list()
-    .then((r) => apply(r.data.map((c) => ({ id: c.id, name: c.name }))))
-    .catch((e) => console.error("MENTION_CHANNEL_LIST :: e->", e));
+
+  const dispose = () => {
+    clearTimeout(searchTimer);
+  };
+
+  return { search, dispose };
 };
 
 export const channelMenuItem = (
