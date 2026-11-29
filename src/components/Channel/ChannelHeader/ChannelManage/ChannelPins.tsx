@@ -93,6 +93,7 @@ export default function ChannelPins(props: {
               tabIndex={0}
               onClick={() => jumpToMessage(msg.id)}
               onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return;
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
                   jumpToMessage(msg.id);
