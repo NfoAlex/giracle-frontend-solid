@@ -3,6 +3,8 @@ import {
   IconLink,
   IconMoodHappy,
   IconPencil,
+  IconPin,
+  IconPinnedOff,
   IconTrash,
 } from "@tabler/icons-solidjs";
 import { createSignal } from "solid-js";
@@ -58,6 +60,19 @@ export default function HoverMenu(props: {
     }
   };
 
+  const updatePin = async () => {
+    if (props.message.isPinned) {
+      await api.message
+        .pinRemove({ messageId: props.message.id })
+        .catch((e) => console.error("HoverMenu :: updatePin : e", e));
+      return;
+    }
+
+    await api.message
+      .pinIt({ messageId: props.message.id })
+      .catch((e) => console.error("HoverMenu :: updatePin : e", e));
+  };
+
   return (
     <Card class={"p-2 flex items-center"}>
       <p class={"text-sm font-extralight mr-2"}>
@@ -91,6 +106,15 @@ export default function HoverMenu(props: {
         class={"w-8 h-8"}
       >
         <IconCornerUpLeft />
+      </Button>
+      <Button
+        onClick={updatePin}
+        size="icon"
+        variant={"ghost"}
+        class={"w-8 h-8"}
+        title={props.message.isPinned ? "ピン留めを外す" : "ピン留めする"}
+      >
+        {props.message.isPinned ? <IconPinnedOff /> : <IconPin />}
       </Button>
       <Button
         onClick={() => {

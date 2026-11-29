@@ -1,3 +1,4 @@
+import { IconPin } from "@tabler/icons-solidjs";
 import {
   type Accessor,
   createEffect,
@@ -92,6 +93,19 @@ export default function MessageDisplay(props: {
           <hr class={"grow"} />
         </div>
       </Show>
+
+      {
+        //ピン留め
+        props.message.isPinned && (
+          <div
+            class="ml-auto mt-1 flex items-center gap-2 font-bold"
+            style={"width: calc(100% - 45px);"}
+          >
+            <IconPin size={"16"} />
+            <p>ピン留めされたメッセージ</p>
+          </div>
+        )
+      }
 
       {
         //返信先の表示
