@@ -84,6 +84,37 @@ const channelMentionSpec: NodeSpec = {
   ],
 };
 
+/** 絵文字コードはサジェストのトリガー文字集合と同じ(受信側 emojiPattern と一致) */
+const EMOJI_CODE_PATTERN = /^[A-Za-z0-9_+-]{1,64}$/;
+
+const emojiSpec: NodeSpec = {
+  inline: true,
+  group: "inline",
+  atom: true,
+  selectable: false,
+  attrs: { code: {} },
+  // 実際の見た目は emojiNodeView が非同期解決して描く(emojiDB が Promise のため)
+  toDOM: (node) => [
+    "span",
+    {
+      class: "emoji-node",
+      "data-emoji-code": node.attrs.code,
+    },
+    `:<${node.attrs.code}>`,
+  ],
+  parseDOM: [
+    {
+      tag: "span[data-emoji-code]",
+      getAttrs: (dom) => {
+        const code = (dom as HTMLElement).getAttribute("data-emoji-code");
+        // 受信側 emojiPattern と同じ文字種のみ受け付ける(`>` 注入・偽装防止)
+        if (!code || !EMOJI_CODE_PATTERN.test(code)) return false;
+        return { code };
+      },
+    },
+  ],
+};
+
 export const pmSchema = new Schema({
   nodes: {
     doc: { content: "block+" },
@@ -96,6 +127,7 @@ export const pmSchema = new Schema({
     text: { group: "inline" },
     mention: mentionSpec,
     channelMention: channelMentionSpec,
+    emoji: emojiSpec,
   },
 });
 
@@ -115,6 +147,11 @@ function serializeInline(block: PMNode): string {
     }
     if (child.type === pmSchema.nodes.channelMention) {
       out += `#<${child.attrs.channelId}>`;
+      continue;
+    }
+    if (child.type === pmSchema.nodes.emoji) {
+      // 受信側 MessageTextRender の emojiPattern と同じ記法
+      out += `:<${child.attrs.code}>`;
       continue;
     }
     // NBSP は送信文字列でも保持する。通常の空白へ戻すと改行機会が生まれ、

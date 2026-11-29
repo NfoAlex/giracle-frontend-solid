@@ -1,8 +1,8 @@
 # GiracleTextinput — メンション入力
 
 ProseMirror ベースのテキスト入力。`@` / `#` / `:` でユーザー・チャンネル・カスタム絵文字の候補を出し、
-選択すると確定する。表示は `@名前` / `#名前` / `:code:`、送信時はユーザーとチャンネルを
-`@<user-id>` / `#<channel-id>` にシリアライズする（絵文字は素テキストのまま送る）。
+選択すると確定する。表示は `@名前` / `#名前` / 絵文字画像（標準は Unicode）、送信時は
+`@<user-id>` / `#<channel-id>` / `:<code>` にシリアライズする。
 
 プロジェクト仕様として装飾は「メンション」と「URL の下線」だけ。スキーマに `marks` を定義して
 いないため、太字・斜体などのリッチ書式は構造的に流入できない。
@@ -17,9 +17,9 @@ schema-basic は使わない（スキーマは自前定義）。
 ### 1. スキーマとドキュメント
 
 - 文書構造は `Schema` で定義する（`pmSchema.ts`）。ここでは `doc → block+`、`paragraph → inline*`、
-  `inline` グループに `text` と `mention` / `channelMention` だけ。
-- `mention`（ユーザー）と `channelMention`（チャンネル）は `atom: true`（内部を持たない 1 単位の
-  インラインノード）。`selectable: false` なので
+  `inline` グループに `text` と `mention` / `channelMention` / `emoji` だけ。
+- `mention`（ユーザー）・`channelMention`（チャンネル）・`emoji`（絵文字）は `atom: true`（内部を
+  持たない 1 単位のインラインノード）。`selectable: false` なので
   クリック・矢印でノード選択にならず、キャレットは前後どちらかに落ちる。DOM 上は
   `contenteditable="false"` の span になり、**Backspace 1 回でノードごと消える**（自前の
   Backspace 分岐は無い。ブラウザ既定の編集を ProseMirror が取り込む）。
@@ -59,30 +59,31 @@ flowchart LR
   B --> C{未確定トリガー?}
   C -- なし --> D["state = EMPTY_SUGGESTION_STATE"]
   C -- あり --> E["state = {isEnabled, kind, query, channelId,<br/>候補空, isSearching: kind===user}"]
-  E --> F["user: searchUser 200ms debounce<br/>channel/emoji: store 同期フィルタ"]
-  F --> G["api.user.list({username, joinedChannel})<br/>(user のみ非同期)"]
+  E --> F["user: searchUser 200ms debounce<br/>emoji: store 同期フィルタ<br/>channel: store 即時 + リスト再取得"]
+  F --> G["api.user.list({username, joinedChannel})<br/>api.channel.list()"]
   G --> H["state.users / channels / emojiCodes"]
   H --> I["MentionMenu 表示"]
   X["channelId 変更<br/>(createEffect)"] --> D
   I --> J{"Enter / クリック"}
-  J --> K["trigger → mention / channelMention ノード + 空白<br/>emoji → 素テキスト `:code: `"]
-  K --> L["getMessageText<br/>mention → @&lt;user-id&gt; / channelMention → #&lt;channel-id&gt;"]
+  J --> K["trigger → mention / channelMention / emoji ノード + 空白"]
+  K --> L["getMessageText<br/>mention → @&lt;user-id&gt; / channelMention → #&lt;channel-id&gt; / emoji → :&lt;code&gt;"]
 ```
 
 状態は `ISuggestionState`（`isEnabled` / `kind` / `query` / `users` / `channels` / `emojiCodes` /
 `selectIndex` / `channelId` / `isSearching`）1 つだけ。`index.tsx` が signal を持ち、
 `dispatchTransaction` が更新する。`channelId` は候補を調べた時点のチャンネル（切替検出用）で、
-`createEffect` が切替時に即 `EMPTY_SUGGESTION_STATE` へ戻す。非同期検索は `user` だけで、
-`channel` / `emoji` はストア同期フィルタのため `isSearching` を立てない（候補 0 件でも送信を妨げない）。
+`createEffect` が切替時に即 `EMPTY_SUGGESTION_STATE` へ戻す。`isSearching` を立てるのは `user` だけで、
+`channel`（ストア同期フィルタ＋一覧の再取得）と `emoji`（ストア同期フィルタ）は立てない
+（候補 0 件でも送信を妨げない）。
 
 ## ファイルごとの役割
 
 ### `pmSchema.ts`
 
-- `pmSchema` — `doc` / `paragraph` / `text` / `mention` / `channelMention` のみ。`marks` 無し。
+- `pmSchema` — `doc` / `paragraph` / `text` / `mention` / `channelMention` / `emoji` のみ。`marks` 無し。
 - `createEmptyDoc()` — 空段落 1 個の doc（初期状態・送信後クリア・`clear()` で使用）。
 - `getMessageText(doc)` — トップレベルのブロックを `\n` で結合。`mention` は `@<user-id>`、
-  `channelMention` は `#<channel-id>`。素テキスト中の `@<` / `#<` は `@\u200B<` / `#\u200B<`
+  `channelMention` は `#<channel-id>`、`emoji` は `:<code>`。素テキスト中の `@<` / `#<` は `@\u200B<` / `#\u200B<`
   （ゼロ幅スペース）にエスケープし、受信側で偽メンションとして描画されるのを防ぐ。
 - `getTriggerQuery(state, disabledSuggests?)` — カーソル直前の未確定トリガーを
   `{ kind, query, from, to }`（doc 座標）で返す。`kind` は `"user"` / `"channel"` / `"emoji"`。
@@ -99,6 +100,13 @@ flowchart LR
     `こんにちは:code:` は検出される。
 - `URL_PATTERN_SOURCE` / `findUrlRanges(text)` — `MessageTextRender.tsx` の `urlPattern` と同一ソース。
   `g` フラグは共有せず、必要なたび `RegExp` を作る（`lastIndex` 残留を避ける）。
+
+### `pmEmojiNodeView.ts`
+
+`emoji` atom の NodeView。`useStoreCustomEmoji.getEmoji(code)` で emojiDB から非同期解決し、
+カスタムは画像、標準は Unicode を本文表示（`MessageEmoji.tsx`）と同じ寸法・位置で描く。
+未知コード・解決失敗は `:<code>` の素テキストのまま。非同期に書き換える子要素を
+`ignoreMutation: () => true` で PM に doc 変更として読ませない。
 
 ### `pmUrlUnderline.ts`
 
@@ -117,17 +125,22 @@ URL 範囲に `underline` クラス（Tailwind の `underline`）を付ける Pl
 反映口 `ISearchContext` だけを持ち、検索・状態判定・挿入はここへ置く。
 
 - `common.ts` — `ISuggestionState` / `EMPTY_SUGGESTION_STATE` / `candidateCount(state)`、
-  チップ（`mention` / `channelMention`）+ NBSP へ置換する `insertChip(view, node)`、そして
+  チップ（`mention` / `channelMention` / `emoji`）+ NBSP へ置換する `insertChip(view, node)`、そして
   検索結果の反映口 `ISearchContext`（`channelId()` と `apply(kind, query, patch)`）。
   古い応答・チャンネル切替後の結果を捨てる判定は `index.tsx` の `searchContext.apply` 1 か所。
 - `user.ts` — `createUserSearch(ctx)` がインスタンスごとのタイマーを持つ検索器
   `{ search(query, channelId), dispose() }` を返す（200ms debounce・3 秒 watchdog・
   古いチャンネル向けの破棄）。`userMenuItem` / `insertUserMention`。
-- `channel.ts` — `searchChannels(query, ctx)`（`storeChannelInfo` を名前部分一致。未ロード分は
-  `api.channel.list()` で補完し（成功後は再送なし・失敗時は次回再試行）、応答後にもう一度
-  絞り直す）/ `channelMenuItem` / `insertChannelMention`.
-- `emoji.ts` — `searchEmojiCodes(query, ctx)`（`storeCustomEmoji` の `code` 部分一致・大小無視）/
-  `emojiMenuItem` / `insertEmoji`（`:code:` + 空白の素テキスト）。
+- `channel.ts` — `searchChannels(query, ctx)`（`storeChannelInfo` を名前部分一致で即時反映し、
+  その後 `api.channel.list()` をクエリ確定ごとに毎回取得して再反映する（キャッシュ無し＝
+  チャンネルの新設・改名・削除が反映される。並行応答は `ctx.apply` の一致判定で捨てられる）。
+  一覧APIは `ChannelViewableRole` 等を持たない軽量 DTO なので **共有ストアへは入れず**、
+  候補の `id` / `name` だけを使う（`ChannelButtons` は `ChannelViewableRole` を
+  無条件に読むため、部分データをストアへ入れると落ちる）。`channelMenuItem` / `insertChannelMention`.
+- `emoji.ts` — `searchEmojiCodes(query, ctx)`（`storeCustomEmoji` の `code` 部分一致・大小無視。
+  `useStoreCustomEmoji.getEmoji` で解決した画像 URL / Unicode をモジュール内 signal に溜める。
+  解決するのは候補の先頭 20 件まで（可視範囲の上から順にアイコンが埋まる）。保持件数も 20 件上限）/
+  `emojiMenuItem`（解決済みなら左アイコン、未解決は `:` バッジ）/ `insertEmoji`（`emoji` atom + 空白）。
 
 トリガー種別を増やすときは、このディレクトリに `<domain>.ts`（`search<Kind>s(query, ctx)` と
 `*MenuItem` / `insert*`）を追加し、`common.ts` の `ISuggestionState` に候補配列を、
@@ -137,19 +150,20 @@ URL 範囲に `underline` クラス（Tailwind の `underline`）を付ける Pl
 ### `index.tsx`
 
 - `EditorView` の生成・破棄。plugin は `history()`、Undo/Redo 用の `keymap({ "Mod-z": undo, "Shift-Mod-z": redo, "Mod-y": redo })`、`keymap(baseKeymap)`（段落結合・Ctrl+A 等の標準キー）、`urlUnderlinePlugin()`。
+  `nodeViews` に `emojiNodeView`（`pmEmojiNodeView.ts`）を登録し、`emoji` atom を絵文字として描く。
   `handleKeyDown`（コンポーネント直下の prop）は plugin より先に評価されるため、composition ガードが常に最優先。
 - `suggestionState` signal と `menuItems`（`createMemo`）。`menuItems` は `kind` で
   `suggestions/*` の `*MenuItem` に委譲する。
 - `searchContext` — ドメイン検索が結果を反映する唯一の口。種別・クエリ・`channelId` が現在の
   state と一致するときだけ patch を適用する（古い応答・切替後の結果はここで捨てる）。
 - `userSearch`（`createUserSearch(searchContext)`）— debounce と watchdog のタイマーはこの
-  インスタンスが持ち、`onCleanup` で `dispose()` する。非同期検索は `user` だけ。
+  インスタンスが持ち、`onCleanup` で `dispose()` する。debounce/watchdog が要るのは `user` だけ。
 - 検索の実行は `syncSuggestionState` から各ドメイン（`userSearch.search` /
   `searchChannels` / `searchEmojiCodes`）へ 1 行ずつ委譲するだけ。
 - `handleKeyDown` の分岐（上から順）:
   1. `view.composing` なら `false`（IME 変換中のキーは一切触らない）。
   2. `Enter` — メニュー有効かつ候補ありなら `kind` ごとに確定（`user` / `channel` はチップ + 空白、
-     `emoji` は `:code:` + 空白の素テキスト挿入）。候補 0 件でも `isSearching`（`user` 検索中）の間は `Enter` を消費して
+     `emoji` は `emoji` atom + 空白の挿入）。候補 0 件でも `isSearching`（`user` 検索中）の間は `Enter` を消費して
      誤送信を防ぐ（`isSearching` が false なら通常送信へ流す）。未消費の `Enter` は送信: Shift+Enter は `splitBlock` で改行（選択範囲削除・scrollIntoView 付き）、`sendWithCtrlKey()` が
      true なら Ctrl 必須、本文が空白のみで `canSendEmpty()` が false なら何もしない。送信後は
      無条件に本文をクリアする（`ChannelTextInput` の `sendMsg` と同じ）。

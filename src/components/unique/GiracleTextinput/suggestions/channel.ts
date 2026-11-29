@@ -1,56 +1,44 @@
 import type { EditorView } from "prosemirror-view";
 import { api } from "~/api/index.ts";
-import {
-  storeChannelInfo,
-  useStoreChannelInfo,
-} from "~/stores/ChannelInfo.store.ts";
-import type { IChannel } from "~/types/Channel.ts";
+import { storeChannelInfo } from "~/stores/ChannelInfo.store.ts";
 import type { IMentionMenuItem } from "../MentionMenu.tsx";
 import { pmSchema } from "../pmSchema.ts";
-import { type ISearchContext, insertChip } from "./common.ts";
-
-let listRequest: Promise<void> | undefined;
-
-/**
- * 未ロードのチャンネル情報を補完する
- * (ストアは共有なので成功後は再送しない。失敗時は次回再試行する)
- */
-const ensureChannelList = (): Promise<void> => {
-  if (!listRequest) {
-    listRequest = api.channel
-      .list()
-      .then((r) => {
-        for (const channel of r.data)
-          useStoreChannelInfo.updateChannelInfo(channel);
-      })
-      .catch((e) => {
-        // 失敗時は次回の検索で再試行できるよう破棄する
-        listRequest = undefined;
-        throw e;
-      });
-  }
-  return listRequest;
-};
+import {
+  type ISearchContext,
+  insertChip,
+  type TChannelCandidate,
+} from "./common.ts";
 
 /** チャンネル候補を state へ反映する(ストア同期フィルタ・候補0件でも送信は妨げない) */
 export const searchChannels = (query: string, ctx: ISearchContext): void => {
   const lower = query.toLowerCase();
-  const apply = () =>
+  const apply = (extra: TChannelCandidate[]) => {
+    const seen = new Set<string>();
+    const channels: TChannelCandidate[] = [];
+    // 共有ストア(完全な情報)を優先し、一覧APIの結果で補完する
+    for (const c of [...Object.values(storeChannelInfo), ...extra]) {
+      if (seen.has(c.id) || !c.name.toLowerCase().includes(lower)) continue;
+      seen.add(c.id);
+      channels.push({ id: c.id, name: c.name });
+    }
     ctx.apply("channel", query, {
-      channels: Object.values(storeChannelInfo).filter((c) =>
-        c.name.toLowerCase().includes(lower),
-      ),
+      channels,
       selectIndex: 0,
       isSearching: false,
     });
-  apply();
-  // 成功後は再送なし・失敗時は次回再試行。応答後にもう一度絞り直す
-  ensureChannelList()
-    .catch((e) => console.error("MENTION_CHANNEL_LIST :: e->", e))
-    .finally(apply);
+  };
+  apply([]);
+  // 毎回取得し直す(チャンネルの新設・改名・削除をキャッシュ無しで反映する)。
+  // 古い応答は ctx.apply の kind/query/channelId 一致判定が捨てる
+  api.channel
+    .list()
+    .then((r) => apply(r.data.map((c) => ({ id: c.id, name: c.name }))))
+    .catch((e) => console.error("MENTION_CHANNEL_LIST :: e->", e));
 };
 
-export const channelMenuItem = (channel: IChannel): IMentionMenuItem => ({
+export const channelMenuItem = (
+  channel: TChannelCandidate,
+): IMentionMenuItem => ({
   id: channel.id,
   name: channel.name,
   fallbackGlyph: "#",
@@ -58,7 +46,7 @@ export const channelMenuItem = (channel: IChannel): IMentionMenuItem => ({
 
 export const insertChannelMention = (
   view: EditorView,
-  channel: IChannel,
+  channel: TChannelCandidate,
 ): void => {
   insertChip(
     view,

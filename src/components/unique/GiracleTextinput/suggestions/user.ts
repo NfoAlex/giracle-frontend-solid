@@ -20,6 +20,7 @@ export const createUserSearch = (ctx: ISearchContext) => {
     searchTimer = setTimeout(() => {
       // 切替後の channelId と異なる = 古いチャンネル向けの検索なので破棄
       if (ctx.channelId() !== channelId) return;
+
       // 応答が永遠に来ない場合に Enter を復帰させる安全弁。
       // ハンドルはリクエスト毎に分離し、共有変数は最新分だけ保持する
       const wid = setTimeout(() => {
@@ -27,6 +28,7 @@ export const createUserSearch = (ctx: ISearchContext) => {
         ctx.apply("user", query, { isSearching: false });
       }, 3000);
       watchdogTimer = wid;
+
       api.user
         .list({ username: query, joinedChannel: channelId })
         .then((r) => {

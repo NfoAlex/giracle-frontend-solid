@@ -15,7 +15,7 @@ import {
 
 export default function DeleteChannel(props: {
   fetchChannels: () => void;
-  channel: IChannel;
+  channel: Pick<IChannel, "id" | "name">;
 }) {
   const [open, setOpen] = createSignal(false); //ダイアログの開閉
 
