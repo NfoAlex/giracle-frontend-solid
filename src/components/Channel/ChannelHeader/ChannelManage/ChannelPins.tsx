@@ -86,7 +86,11 @@ export default function ChannelPins(props: { channelId: string }) {
           )}
         </For>
         <Show when={hasMore()}>
-          <Button onClick={() => fetchPins(pins().at(-1)?.id)} variant={"secondary"} class="mt-auto">
+          <Button
+            onClick={() => fetchPins(pins().at(-1)?.id)}
+            variant={"secondary"}
+            class="mt-auto"
+          >
             <IconPlus />
             さらに取得
           </Button>
