@@ -62,7 +62,7 @@ export default function MentionMenu(props: {
         <Show
           when={props.kind === "emoji" && props.items.length >= MAX_EMOJI_ICONS}
         >
-          <p class="text-secondary">
+          <p class="text-muted-foreground">
             先頭{MAX_EMOJI_ICONS}
             件まで表示しています。検索語を追加すると絞り込めます。
           </p>

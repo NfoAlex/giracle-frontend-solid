@@ -1,6 +1,6 @@
 # GiracleTextinput — メンション入力
 
-ProseMirror ベースのテキスト入力。`@` / `#` / `:` でユーザー・チャンネル・カスタム絵文字の候補を出し、
+ProseMirror ベースのテキスト入力。`@` / `#` / `:` でユーザー・チャンネル・絵文字（標準＋カスタム）の候補を出し、
 選択すると確定する。表示は `@名前` / `#名前` / 絵文字画像（標準は Unicode）、送信時は
 `@<user-id>` / `#<channel-id>` / `:<code>` にシリアライズする。
 
@@ -59,7 +59,7 @@ flowchart LR
   B --> C{未確定トリガー?}
   C -- なし --> D["state = EMPTY_SUGGESTION_STATE"]
   C -- あり --> E["state = {isEnabled, kind, query, channelId,<br/>候補空, isSearching: kind===user}"]
-  E --> F["user: searchUser 200ms debounce<br/>emoji: store 同期フィルタ<br/>channel: store 即時 + リスト再取得"]
+  E --> F["user: searchUser 200ms debounce<br/>emoji: emoji-picker-element DB 検索<br/>channel: store 即時 + リスト再取得"]
   F --> G["api.user.list({username, joinedChannel})<br/>api.channel.list()"]
   G --> H["state.users / channels / emojiCodes"]
   H --> I["MentionMenu 表示"]
@@ -73,7 +73,7 @@ flowchart LR
 `selectIndex` / `channelId` / `isSearching`）1 つだけ。`index.tsx` が signal を持ち、
 `dispatchTransaction` が更新する。`channelId` は候補を調べた時点のチャンネル（切替検出用）で、
 `createEffect` が切替時に即 `EMPTY_SUGGESTION_STATE` へ戻す。`isSearching` を立てるのは `user` だけで、
-`channel`（ストア同期フィルタ＋一覧の再取得）と `emoji`（ストア同期フィルタ）は立てない
+`channel`（ストア同期フィルタ＋一覧の再取得）と `emoji`（DB 検索）は立てない
 （候補 0 件でも送信を妨げない）。
 
 ## ファイルごとの役割
@@ -116,7 +116,8 @@ URL 範囲に `underline` クラス（Tailwind の `underline`）を付ける Pl
 
 ### `MentionMenu.tsx`
 
-表示専用コンポーネント。`items` / `selectIndex` / `onSelect` を受け取るだけ。
+表示専用コンポーネント。`items` / `selectIndex` / `onSelect` / `kind` を受け取るだけ。
+`kind` は上限案内文（先頭 30 件まで表示している旨）を出すかの判定にだけ使う。
 `onMouseDown` で `preventDefault` し、クリック時にエディタからフォーカスが外れないようにしている。
 
 ### `suggestions/`
@@ -138,9 +139,10 @@ URL 範囲に `underline` クラス（Tailwind の `underline`）を付ける Pl
   一覧APIは `ChannelViewableRole` 等を持たない軽量 DTO なので **共有ストアへは入れず**、
   候補の `id` / `name` だけを使う（`ChannelButtons` は `ChannelViewableRole` を
   無条件に読むため、部分データをストアへ入れると落ちる）。`channelMenuItem` / `insertChannelMention`.
-- `emoji.ts` — `searchEmojiCodes(query, ctx)`（`storeCustomEmoji` の `code` 部分一致・大小無視。
-  `useStoreCustomEmoji.getEmoji` で解決した画像 URL / Unicode をモジュール内 signal に溜める。
-  解決するのは候補の先頭 20 件まで（可視範囲の上から順にアイコンが埋まる）。保持件数も 20 件上限）/
+- `emoji.ts` — `searchEmojiCodes(query, ctx)`（`emoji-picker-element` の DB で標準＋カスタムを検索し、
+  カスタム優先で先勝ち。候補は先頭 30 件（`MAX_EMOJI_ICONS`）まで。検索結果が持つ `url` / `unicode` から
+  アイコンを直接作り、モジュール内 signal に溜める。溜めたアイコンは追い出さない。空クエリは
+  `storeCustomEmoji` の先頭 30 件を出し、アイコンは `useStoreCustomEmoji.getEmoji` で解決する）/
   `emojiMenuItem`（解決済みなら左アイコン、未解決は `:` バッジ）/ `insertEmoji`（`emoji` atom + 空白）。
 
 トリガー種別を増やすときは、このディレクトリに `<domain>.ts`（`search<Kind>s(query, ctx)` と

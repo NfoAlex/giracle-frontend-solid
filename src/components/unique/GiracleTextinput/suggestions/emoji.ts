@@ -12,7 +12,7 @@ import { type ISearchContext, insertChip } from "./common.ts";
 /** メニュー左に出す絵文字の表示データ(コード→画像URL or Unicode) */
 type TEmojiIcon = { url: string } | { unicode: string };
 
-/** 解決して保持する絵文字数の上限(メニューの可視範囲の先頭から埋める) */
+/** 候補として表示する絵文字数の上限(候補の先頭から埋める。解決済みアイコンは追い出さない) */
 export const MAX_EMOJI_ICONS = 30;
 
 // 解決済みの絵文字表示。signal なのは MentionMenu の再描画トリガを兼ねるため
@@ -71,12 +71,20 @@ export const searchEmojiCodes = (query: string, ctx: ISearchContext): void => {
   emojiDB
     .getEmojiBySearchQuery(query)
     .then((emojis) => {
-      // カスタムは name、標準は shortcodes がコード。標準の幾つかは code 無しで落とす
-      const emojiCodes = emojis
-        .slice(0, MAX_EMOJI_ICONS)
-        .map((e) => e.shortcodes?.[0] ?? ("name" in e ? e.name : undefined))
-        .filter((code): code is string => code !== undefined);
-      resolveEmojiIcons(emojiCodes);
+      // カスタムは標準ショートコードを上書きできるため同名コードが2件返る。先勝ちで除く
+      const emojiCodes: string[] = [];
+      const icons: Record<string, TEmojiIcon> = {};
+      for (const e of emojis) {
+        const code = e.shortcodes?.[0];
+        if (!code || emojiCodes.includes(code)) continue;
+
+        emojiCodes.push(code);
+        icons[code] = "url" in e ? { url: e.url } : { unicode: e.unicode };
+        if (emojiCodes.length === MAX_EMOJI_ICONS) break;
+      }
+
+      // 解決済みアイコンは消さない(遅れて届いた古い検索結果が表示中候補のアイコンを消さない)
+      setEmojiIcons((prev) => ({ ...icons, ...prev }));
       ctx.apply("emoji", query, {
         emojiCodes,
         selectIndex: 0,
