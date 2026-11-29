@@ -8,11 +8,7 @@ import {
 } from "~/components/ui/avatar.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { Card } from "~/components/ui/card.tsx";
-import {
-  TextField,
-  TextFieldInput,
-  TextFieldLabel,
-} from "~/components/ui/text-field.tsx";
+import { TextField, TextFieldInput } from "~/components/ui/text-field.tsx";
 import BotBadge from "~/components/unique/BotBadge.tsx";
 import UserinfoModalWrapper from "~/components/unique/UserinfoModalWrapper.tsx";
 import {
