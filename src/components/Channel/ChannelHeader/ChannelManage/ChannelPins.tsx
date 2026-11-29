@@ -1,3 +1,4 @@
+import { useNavigate } from "@solidjs/router";
 import { IconPinnedOff, IconPlus, IconRefresh } from "@tabler/icons-solidjs";
 import { createSignal, For, onMount, Show } from "solid-js";
 import { api } from "~/api/index.ts";
@@ -8,7 +9,11 @@ import { useStoreUserinfo } from "~/stores/Userinfo.store.ts";
 import type { IMessageWithPinInfo } from "~/types/Message.ts";
 import MessageTextRender from "../../ChannelContent/MessageDisplay/MessageRender/MessageTextRender.tsx";
 
-export default function ChannelPins(props: { channelId: string }) {
+export default function ChannelPins(props: {
+  channelId: string;
+  onJump?: () => void;
+}) {
+  const nav = useNavigate();
   const [processing, setProcessing] = createSignal(false);
   const [pins, setPins] = createSignal<IMessageWithPinInfo[]>([]);
   const [hasMore, setHasMore] = createSignal(false);
@@ -53,6 +58,11 @@ export default function ChannelPins(props: { channelId: string }) {
       .finally(() => setProcessing(false));
   };
 
+  const jumpToMessage = (messageId: string) => {
+    nav(`/app/channel/${props.channelId}/${messageId}`);
+    props.onJump?.();
+  };
+
   onMount(() => fetchPins(undefined, true));
 
   return (
@@ -76,7 +86,18 @@ export default function ChannelPins(props: { channelId: string }) {
       <Card class={"min-h-0 flex-1 p-2 flex flex-col gap-2 overflow-y-auto"}>
         <For each={pins()}>
           {(msg, _) => (
-            <Card class="p-2 flex flex-col gap-2 rounded" role="button">
+            <Card
+              class="p-2 flex flex-col gap-2 rounded"
+              role="button"
+              tabIndex={0}
+              onClick={() => jumpToMessage(msg.id)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  jumpToMessage(msg.id);
+                }
+              }}
+            >
               <span class="w-full flex items-center gap-2">
                 <Avatar class="w-auto h-6">
                   <AvatarImage src={`/api/user/icon/${msg.userId}`} />
@@ -90,7 +111,10 @@ export default function ChannelPins(props: { channelId: string }) {
               <MessageTextRender content={msg.content} />
               <span class="flex items-center">
                 <Button
-                  onClick={() => Unpin(msg.id)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    Unpin(msg.id);
+                  }}
                   disabled={processing()}
                   variant={"outline"}
                   size={"sm"}

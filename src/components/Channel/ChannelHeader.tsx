@@ -105,7 +105,10 @@ export default function ChannelHeader() {
                 <ChannelInfo channelId={currentChannelId()} />
               </TabsContent>
               <TabsContent value="pins" class="grow min-h-0 flex flex-col">
-                <ChannelPins channelId={currentChannelId()} />
+                <ChannelPins
+                  channelId={currentChannelId()}
+                  onJump={() => setModalManageOpen(false)}
+                />
               </TabsContent>
               <TabsContent value="users" class="grow">
                 <ChannelMembers channelId={currentChannelId()} />
