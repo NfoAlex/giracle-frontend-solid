@@ -132,7 +132,9 @@ URL 範囲に `underline` クラス（Tailwind の `underline`）を付ける Pl
   古いチャンネル向けの破棄）。`userMenuItem` / `insertUserMention`。
 - `channel.ts` — `searchChannels(query, ctx)`（`storeChannelInfo` を名前部分一致。未ロード分は
   `api.channel.list()` で補完し（成功後は再送なし・失敗時は次回再試行）、応答後にもう一度
-  絞り直す）/ `channelMenuItem` / `insertChannelMention`.
+  絞り直す）。一覧APIは `ChannelViewableRole` 等を持たない軽量 DTO なので **共有ストアへは入れず**、
+  候補の `id` / `name` だけをモジュール内に保持する（`ChannelButtons` は `ChannelViewableRole` を
+  無条件に読むため、部分データをストアへ入れると落ちる）。`channelMenuItem` / `insertChannelMention`.
 - `emoji.ts` — `searchEmojiCodes(query, ctx)`（`storeCustomEmoji` の `code` 部分一致・大小無視）/
   `emojiMenuItem` / `insertEmoji`（`emoji` atom + 空白）。
 

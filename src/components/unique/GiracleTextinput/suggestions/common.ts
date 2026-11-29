@@ -5,13 +5,20 @@ import type { IChannel } from "~/types/Channel.ts";
 import type { IUser } from "~/types/User.ts";
 import { getTriggerQuery, pmSchema, type TTriggerKind } from "../pmSchema.ts";
 
+/**
+ * チャンネル候補の最小情報。
+ * /api/channel/list は ChannelViewableRole 等を持たない軽量 DTO を返すため、
+ * 共有ストア(ChannelButtons が ChannelViewableRole を読む)へは流さない
+ */
+export type TChannelCandidate = Pick<IChannel, "id" | "name">;
+
 /** 候補メニューの状態。kind ごとに候補配列を分けて持つ */
 export interface ISuggestionState {
   isEnabled: boolean;
   kind: TTriggerKind | null;
   query: string;
   users: IUser[];
-  channels: IChannel[];
+  channels: TChannelCandidate[];
   emojiCodes: string[];
   selectIndex: number;
   /** 候補を検索した時点の channelId(切替検出用) */
