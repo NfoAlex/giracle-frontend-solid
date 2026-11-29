@@ -83,11 +83,12 @@ export default function ChannelPins(props: {
         </Show>
       </span>
 
+      {/* ピン一覧Card */}
       <Card class={"min-h-0 flex-1 p-2 flex flex-col gap-2 overflow-y-auto"}>
         <For each={pins()}>
           {(msg, _) => (
             <Card
-              class="p-2 flex flex-col gap-2 rounded"
+              class="p-2 flex flex-col gap-2 rounded-md"
               role="button"
               tabIndex={0}
               onClick={() => jumpToMessage(msg.id)}
