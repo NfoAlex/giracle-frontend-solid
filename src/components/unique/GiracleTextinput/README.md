@@ -137,8 +137,10 @@ URL 範囲に `underline` クラス（Tailwind の `underline`）を付ける Pl
   一覧APIは `ChannelViewableRole` 等を持たない軽量 DTO なので **共有ストアへは入れず**、
   候補の `id` / `name` だけを使う（`ChannelButtons` は `ChannelViewableRole` を
   無条件に読むため、部分データをストアへ入れると落ちる）。`channelMenuItem` / `insertChannelMention`.
-- `emoji.ts` — `searchEmojiCodes(query, ctx)`（`storeCustomEmoji` の `code` 部分一致・大小無視）/
-  `emojiMenuItem` / `insertEmoji`（`emoji` atom + 空白）。
+- `emoji.ts` — `searchEmojiCodes(query, ctx)`（`storeCustomEmoji` の `code` 部分一致・大小無視。
+  `useStoreCustomEmoji.getEmoji` で解決した画像 URL / Unicode をモジュール内 signal に溜める。
+  解決するのは候補の先頭 20 件まで（可視範囲の上から順にアイコンが埋まる）。保持件数も 20 件上限）/
+  `emojiMenuItem`（解決済みなら左アイコン、未解決は `:` バッジ）/ `insertEmoji`（`emoji` atom + 空白）。
 
 トリガー種別を増やすときは、このディレクトリに `<domain>.ts`（`search<Kind>s(query, ctx)` と
 `*MenuItem` / `insert*`）を追加し、`common.ts` の `ISuggestionState` に候補配列を、
