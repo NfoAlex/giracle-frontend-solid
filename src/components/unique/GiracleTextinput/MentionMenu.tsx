@@ -46,7 +46,7 @@ export default function MentionMenu(props: {
                 <img
                   alt={item.name}
                   src={item.iconUrl}
-                  class={"w-8 h-8 rounded-full"}
+                  class={"w-8 h-8 rounded-md"}
                 />
               </Show>
               <div class={"flex-grow"}>
