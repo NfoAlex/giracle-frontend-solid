@@ -12,7 +12,6 @@ const messageLinkPattern = /&<([a-f0-9-]+):([a-f0-9-]+)>/g;
 const mentionPattern = /@<([a-f0-9-]+)>/g;
 const channelPattern = /#<([a-f0-9-]+)>/g;
 const inlineCodePattern = /`([^`]+)`/g;
-// 入力側トリガー（:([A-Za-z0-9_+-]*)$）と同じ文字集合。カンマ・コロンを含むコードは対象外
 const emojiPattern = /:<([A-Za-z0-9_+-]+)>/g;
 
 type TMatchType =
