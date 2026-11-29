@@ -14,12 +14,7 @@ import {
 import type { IChannel } from "~/types/Channel.ts";
 import { Button } from "../ui/button.tsx";
 import { Card } from "../ui/card.tsx";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-} from "../ui/dialog.tsx";
+import { Dialog, DialogContent, DialogHeader } from "../ui/dialog.tsx";
 import {
   HoverCard,
   HoverCardContent,
@@ -30,6 +25,7 @@ import { showToast } from "../ui/toast.tsx";
 import SidebarTriggerWithDot from "../unique/SidebarTriggerWithDot.tsx";
 import ChannelInfo from "./ChannelHeader/ChannelManage/ChannelInfos.tsx";
 import ChannelMembers from "./ChannelHeader/ChannelManage/ChannelMembers.tsx";
+import ChannelPins from "./ChannelHeader/ChannelManage/ChannelPins.tsx";
 
 export default function ChannelHeader() {
   const params = useParams();
@@ -88,20 +84,31 @@ export default function ChannelHeader() {
             <p class={"ml-2"}>チャンネル情報</p>
           </DialogHeader>
           <div
-            class={"overflow-x-hidden mt-2 md:px-2 w-full grow flex flex-col"}
+            class={
+              "overflow-x-hidden mt-2 md:px-2 w-full grow min-h-0 flex flex-col"
+            }
           >
-            <Tabs defaultValue="info" class="w-full grow flex flex-col">
+            <Tabs defaultValue="info" class="w-full grow min-h-0 flex flex-col">
               <TabsList class="w-full md:w-fit">
-                <TabsTrigger class="w-1/2 md:w-fit" value="info">
+                <TabsTrigger class="w-1/3 md:w-fit" value="info">
                   概要
                 </TabsTrigger>
-                <TabsTrigger class="w-1/2 md:w-fit" value="users">
+                <TabsTrigger class="w-1/3 md:w-fit" value="pins">
+                  ピン留め
+                </TabsTrigger>
+                <TabsTrigger class="w-1/3 md:w-fit" value="users">
                   参加者
                 </TabsTrigger>
               </TabsList>
 
               <TabsContent value="info" class="grow">
                 <ChannelInfo channelId={currentChannelId()} />
+              </TabsContent>
+              <TabsContent value="pins" class="grow min-h-0 flex flex-col">
+                <ChannelPins
+                  channelId={currentChannelId()}
+                  onJump={() => setModalManageOpen(false)}
+                />
               </TabsContent>
               <TabsContent value="users" class="grow">
                 <ChannelMembers channelId={currentChannelId()} />

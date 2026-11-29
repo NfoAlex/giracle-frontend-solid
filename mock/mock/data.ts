@@ -9,7 +9,7 @@ import type {
 } from "../../src/types/Message.ts";
 import type { IRole } from "../../src/types/Role.ts";
 import type { IUser } from "../../src/types/User.ts";
-import type { IMockSeed } from "./store.ts";
+import type { IMockPin, IMockSeed } from "./store.ts";
 
 const U = {
   alice: "00000000-0000-4000-8000-000000000001",
@@ -791,6 +791,17 @@ export function createSeed(): IMockSeed {
 
   const messages: IMessage[] = built.flatMap((b) => b.messages);
 
+  const pins: IMockPin[] = messages
+    .filter((m) => m.channelId === C.general)
+    .slice(0, 2)
+    .map((m, index) => ({
+      id: index + 1,
+      messageId: m.id,
+      channelId: m.channelId,
+      pinnedBy: U.alice,
+      createdAt: m.createdAt,
+    }));
+
   return {
     users,
     passwords: {
@@ -810,6 +821,7 @@ export function createSeed(): IMockSeed {
     inbox,
     customEmojis,
     files,
+    pins,
     config: {
       isFirstUser: false,
       name: "Giracle Mock",

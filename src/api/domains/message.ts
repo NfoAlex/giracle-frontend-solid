@@ -1,5 +1,11 @@
 import type { IChannel } from "~/types/Channel.ts";
-import type { IInbox, IMessage, IReaciton } from "~/types/Message.ts";
+import type {
+  IInbox,
+  IMessage,
+  IMessageWithPinInfo,
+  IPin,
+  IReaciton,
+} from "~/types/Message.ts";
 import { FETCH_CLIENT } from "../FETCH_CLIENT.ts";
 
 export const message = {
@@ -101,6 +107,47 @@ export const message = {
       method: "POST",
       body: { messageId: p.messageId },
       label: "MESSAGE_INBOX_READ",
+    }),
+
+  pinIt: (p: { messageId: string }) =>
+    FETCH_CLIENT<{
+      message: "Message pinned";
+      data: IPin;
+    }>({
+      url: "/api/message/pin",
+      method: "POST",
+      body: { messageId: p.messageId },
+      label: "MESSAGE_PIN_IT",
+    }),
+
+  pinRemove: (p: { messageId: string }) =>
+    FETCH_CLIENT<{
+      message: "Message unpinned";
+      data: IPin;
+    }>({
+      url: "/api/message/pin",
+      method: "DELETE",
+      body: { messageId: p.messageId },
+      label: "MESSAGE_PIN_REMOVE",
+    }),
+
+  pinList: (p: {
+    channelId: string;
+    cursorMessageId?: string;
+    fetchLength?: number;
+  }) =>
+    FETCH_CLIENT<{
+      message: "Fetched pinned messages";
+      data: IMessageWithPinInfo[];
+    }>({
+      url: "/api/message/pin",
+      method: "GET",
+      query: {
+        channelId: p.channelId,
+        cursorMessageId: p.cursorMessageId,
+        fetchLength: p.fetchLength,
+      },
+      label: "MESSAGE_PIN_LIST",
     }),
 
   search: (p: {

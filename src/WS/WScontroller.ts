@@ -25,7 +25,9 @@ import WSChannelJoined from "./Channel/ChannelJoined.ts";
 import WSChannelLeft from "./Channel/ChannelLeft.ts";
 import WSUpdateChannel from "./Channel/UpdateChannel.ts";
 import WSMessageDeleted from "./Message/MessageDelete.ts";
+import WSPinned from "./Message/Pinned.ts";
 import WSSendMessage from "./Message/SendMessage.ts";
+import WSUnpinned from "./Message/Unpinned.ts";
 import WSRoleDeleted from "./Role/RoleDeleted.ts";
 import WSRoleLinked from "./Role/RoleLinked.ts";
 import WSRoleUnlinked from "./Role/RoleUnlinked.ts";
@@ -57,6 +59,8 @@ enum EWsSignal {
   CustomEmojiDeleted = "server::CustomEmojiDeleted",
   SendMessage = "message::SendMessage",
   MessageDeleted = "message::MessageDeleted",
+  MessagePinned = "message::Pinned",
+  MessageUnpinned = "message::Unpinned",
   UpdateMessage = "message::UpdateMessage",
   ReadTimeUpdated = "message::ReadTimeUpdated",
   AddReaction = "message::AddReaction",
@@ -86,6 +90,8 @@ const HANDLERS: Record<EWsSignal, TWsHandler> = {
   [EWsSignal.CustomEmojiDeleted]: WSCustomEmojiDeleted,
   [EWsSignal.SendMessage]: WSSendMessage,
   [EWsSignal.MessageDeleted]: WSMessageDeleted,
+  [EWsSignal.MessagePinned]: WSPinned,
+  [EWsSignal.MessageUnpinned]: WSUnpinned,
   [EWsSignal.UpdateMessage]: WSUpdateMessage,
   [EWsSignal.ReadTimeUpdated]: WSReadTimeUpdate,
   [EWsSignal.AddReaction]: WSMessageAddReaction,

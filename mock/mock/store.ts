@@ -23,6 +23,14 @@ export interface IMockServerConfig extends IServer {
   isFirstUser: boolean;
 }
 
+export interface IMockPin {
+  id: number;
+  messageId: string;
+  channelId: string;
+  pinnedBy: string;
+  createdAt: string;
+}
+
 /** data.ts が生成するシード部分 */
 export interface IMockSeed {
   users: IUser[];
@@ -36,6 +44,7 @@ export interface IMockSeed {
   inbox: IInbox[];
   customEmojis: ICustomEmoji[];
   files: Record<string, IMessageFileAttached>;
+  pins: IMockPin[];
   config: IMockServerConfig;
 }
 
@@ -43,6 +52,7 @@ export interface IMockStore extends IMockSeed {
   sessions: IMockSession[];
   online: Set<string>;
   nextSessionId: number;
+  nextPinId: number;
   muted: { userId: string; channelId: string; mutedAt: string }[];
   notifications: Record<
     string,
@@ -68,6 +78,7 @@ export const store: IMockStore = {
   sessions: [],
   online: new Set<string>(),
   nextSessionId: 1,
+  nextPinId: 3,
   muted: [],
   notifications: {},
 };
@@ -135,6 +146,8 @@ export const serializeMessage = (
   }
   return {
     ...message,
+    // 実 backend は履歴・検索・単体取得でもピン留め状態を返す
+    isPinned: store.pins.some((pin) => pin.messageId === message.id),
     reactionSummary: [...summary.values()],
     MessageFileAttached: message.MessageFileAttached.map(
       (file) => store.files[file.id] ?? file,

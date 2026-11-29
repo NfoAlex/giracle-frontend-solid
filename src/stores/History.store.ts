@@ -109,6 +109,7 @@ export namespace useStoreHistory {
       channelId: "",
       content: "",
       isEdited: false,
+      isPinned: false,
       createdAt: "",
       id: "",
       isSystemMessage: false,
