@@ -1,4 +1,4 @@
-import { createStore, produce } from "solid-js/store";
+import { createStore } from "solid-js/store";
 import type { IMessage } from "~/types/Message.ts";
 
 export const [storeHistory, setStoreHistory] = createStore<{
@@ -16,86 +16,87 @@ export const [storeImageDimensions, setStoreImageDimensions] = createStore<{
   };
 }>({});
 
+// 履歴取得(リセット〜応答)の間に届いたメッセージの保留領域
+const pendingMessages: { [channelId: string]: IMessage[] } = {};
+
 export namespace useStoreHistory {
   /**
    * 履歴Storeに挿入する
-   * @param history
+   * @param channelId 挿入先チャンネル
+   * @param history 取得した履歴(新しい順)
    */
-  export const insertHistory = (history: IMessage[]) => {
-    if (history.length === 0) return;
-
-    const currentHistory = { ...storeHistory };
+  export const insertHistory = (channelId: string, history: IMessage[]) => {
+    const current = storeHistory[channelId]?.history ?? [];
+    const pending = pendingMessages[channelId] ?? [];
+    delete pendingMessages[channelId];
 
     //挿入方向(挿入する履歴が現在保持するものより新しいかどうかで順序を選ぶ
     const insertDirection =
-      history[0].createdAt.valueOf() > //受け取った履歴の最初の時間
-      (currentHistory[history[0].channelId]?.history
-        .at(-1)
-        ?.createdAt.valueOf() || 0) //現在の履歴最古の時間
+      history.length > 0 &&
+      history[0].createdAt.valueOf() >
+        (current.at(-1)?.createdAt.valueOf() || 0)
         ? "newer"
         : "older";
 
-    if (currentHistory[history[0].channelId] === undefined) {
-      currentHistory[history[0].channelId] = {
-        atEnd: true,
-        atTop: true,
-        history: history,
-      };
-    } else if (currentHistory[history[0].channelId].history.length === 0) {
-      currentHistory[history[0].channelId] = {
-        ...currentHistory[history[0].channelId],
-        history: history,
-      };
+    let merged: IMessage[];
+    if (current.length === 0) {
+      merged = [...history];
+    } else if (insertDirection === "newer") {
+      //最後だけ切る
+      merged = [...history.slice(0, -1), ...current];
     } else {
-      if (insertDirection === "newer") {
-        //console.log("History :: insertHistory : 新しい方向に挿入");
-        //最後だけ切る
-        const trimmedHistory = history.slice(0, -1);
-        currentHistory[history[0].channelId] = {
-          ...currentHistory[history[0].channelId],
-          history: [
-            ...trimmedHistory,
-            ...currentHistory[history[0].channelId].history,
-          ],
-        };
+      //先頭だけ切る
+      merged = [...current, ...history.slice(1)];
+    }
+
+    // 保留分は末端(新しい側)を含む応答でのみ結合する。
+    // older ページの応答しか無い間は次の取得まで保持しておく
+    const currentIsAtEnd =
+      current.length === 0 || storeHistory[channelId]?.atEnd === true;
+    const responseHasEnd = history.length === 0 || insertDirection === "newer";
+    if (pending.length > 0) {
+      if (currentIsAtEnd && responseHasEnd) {
+        merged = [...pending, ...merged];
       } else {
-        //console.log("History :: insertHistory : 古い方向に挿入");
-        //先頭だけ切る
-        const trimmedHistory = history.slice(1);
-        currentHistory[history[0].channelId] = {
-          ...currentHistory[history[0].channelId],
-          history: [
-            ...currentHistory[history[0].channelId].history,
-            ...trimmedHistory,
-          ],
-        };
+        pendingMessages[channelId] = pending;
       }
     }
 
-    //setStoreHistory(currentHistory);
+    // 同じ id は1件だけ残し、表示中の実体を優先する
+    const existingById = new Map(current.map((m) => [m.id, m]));
+    const seen = new Set<string>();
+    const deduped: IMessage[] = [];
+    for (const message of merged) {
+      if (seen.has(message.id)) continue;
+      seen.add(message.id);
+      deduped.push(existingById.get(message.id) ?? message);
+    }
+    merged = deduped;
+
+    if (storeHistory[channelId] === undefined) {
+      setStoreHistory(channelId, {
+        history: merged,
+        atTop: true,
+        atEnd: true,
+      });
+      return;
+    }
 
     if (insertDirection === "newer") {
       //古い履歴を削る
-      //console.log("History :: insertHistory : 古い方向に削る", currentHistory[history[0].channelId].history.length);
-      if (currentHistory[history[0].channelId].history.length >= 120) {
-        currentHistory[history[0].channelId].history = currentHistory[
-          history[0].channelId
-        ].history.slice(0, 90);
-        currentHistory[history[0].channelId].atTop = false;
+      if (merged.length >= 120) {
+        merged = merged.slice(0, 90);
+        setStoreHistory(channelId, "atTop", false);
       }
     } else {
       //新しい方の履歴を削る
-      //console.log("History :: insertHistory : 新しい方向に削る", currentHistory[history[0].channelId].history.length);
-      if (currentHistory[history[0].channelId].history.length >= 120) {
-        currentHistory[history[0].channelId].history =
-          currentHistory[history[0].channelId].history.slice(30);
-        currentHistory[history[0].channelId].atEnd = false;
+      if (merged.length >= 120) {
+        merged = merged.slice(30);
+        setStoreHistory(channelId, "atEnd", false);
       }
     }
 
-    setTimeout(() => setStoreHistory(currentHistory), 0);
-
-    //console.log("History :: insertHistory : current store->", storeHistory);
+    setStoreHistory(channelId, "history", merged);
   };
 
   /**
@@ -123,17 +124,27 @@ export namespace useStoreHistory {
     if (message === undefined)
       console.error("History :: addMessage : message is undefined");
     if (storeHistory[message.channelId] === undefined) return;
-    if (storeHistory[message.channelId].atEnd === false) return;
 
-    //格納(//メッセージひな形にマージする形で格納する)
-    setStoreHistory(
-      produce((history) => {
-        history[message.channelId].history.unshift({
-          ...messageTemplate,
-          ...message,
-        });
-      }),
-    );
+    const prepared: IMessage = { ...messageTemplate, ...message };
+
+    //履歴リセット中は取得応答へ結合できるよう保留する
+    if (storeHistory[message.channelId].atEnd === false) {
+      pendingMessages[message.channelId] ??= [];
+      const bucket = pendingMessages[message.channelId];
+      if (!bucket.some((m) => m.id === prepared.id)) bucket.push(prepared);
+      return;
+    }
+
+    if (
+      storeHistory[message.channelId].history.some((m) => m.id === prepared.id)
+    )
+      return;
+
+    //格納
+    setStoreHistory(message.channelId, "history", (prev) => [
+      prepared,
+      ...prev,
+    ]);
   };
 
   /**
@@ -145,25 +156,17 @@ export namespace useStoreHistory {
     _channelId: string,
     dat: { atEnd: boolean; atTop: boolean },
   ) => {
-    const currentHistory = { ...storeHistory };
-    if (currentHistory[_channelId] === undefined) {
-      currentHistory[_channelId] = {
+    const current = storeHistory[_channelId];
+    if (current === undefined) {
+      setStoreHistory(_channelId, {
+        history: [],
         atTop: dat.atTop,
         atEnd: dat.atEnd,
-        history: [],
-      };
-    } else {
-      currentHistory[_channelId] = {
-        atTop: !currentHistory[_channelId].atTop
-          ? dat.atTop
-          : currentHistory[_channelId].atTop,
-        atEnd: !currentHistory[_channelId].atEnd
-          ? dat.atEnd
-          : currentHistory[_channelId].atEnd,
-        history: [...currentHistory[_channelId].history],
-      };
+      });
+      return;
     }
 
-    setStoreHistory(currentHistory);
+    if (!current.atTop) setStoreHistory(_channelId, "atTop", dat.atTop);
+    if (!current.atEnd) setStoreHistory(_channelId, "atEnd", dat.atEnd);
   };
 }

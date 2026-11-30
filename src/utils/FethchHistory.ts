@@ -46,7 +46,7 @@ export default function FetchHistory(
       setStoreImageDimensions(
         produce((prev) => Object.assign(prev, response.data.ImageDimensions)),
       );
-      useStoreHistory.insertHistory(response.data.history);
+      useStoreHistory.insertHistory(_channelId, response.data.history);
     } catch (error) {
       console.error("ChannelContent :: fetchHistory : エラー->", error);
     } finally {

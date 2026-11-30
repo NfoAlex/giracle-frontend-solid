@@ -271,7 +271,7 @@ export default function ChannelContents() {
           let anchor = null;
           anchor = FnBrowserApis.captureScrollAnchor();
 
-          useStoreHistory.insertHistory(r.data.history);
+          useStoreHistory.insertHistory(_channelId, r.data.history);
 
           //新着線へ移動させる
           if (_scrollToNewMessageLine) {
