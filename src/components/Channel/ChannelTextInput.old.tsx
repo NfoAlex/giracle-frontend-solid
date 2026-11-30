@@ -21,6 +21,7 @@ export default function ChannelTextInputOld() {
     //console.log("ChannelTextInput :: pushFileIds : fileId->", fileId, fileIds());
   };
   const [fileInput, setFileInput] = createSignal<File[]>([]); //ファイル選択ダイアログからのファイル入力受け取り用配列
+  const [uploadingCount, setUploadingCount] = createSignal(0); //アップロード中の添付数
   const [userSearchResult, setUserSearchResult] = createSignal<IUser[]>([]); //ユーザー検索結果
   let cursorPosition = 0; //フォーム上のカーソル位置
   const [searchOptions, setSearchOptions] = createSignal<{
@@ -38,6 +39,8 @@ export default function ChannelTextInputOld() {
   const sendMsg = () => {
     //console.log("ChannelTextInput :: sendMsg : params.id->", {...params});
 
+    //アップロード完了前は fileId が揃わないため送信しない
+    if (uploadingCount() > 0) return;
     //空メッセージは送信しない
     if (text().trim() === "" && fileIds().length === 0) return;
 
@@ -223,6 +226,9 @@ export default function ChannelTextInputOld() {
                   <FileUploadPreview
                     file={file}
                     dataSetter={pushFileIds}
+                    onUploadingChange={(uploading) =>
+                      setUploadingCount((count) => count + (uploading ? 1 : -1))
+                    }
                     onRemove={(fileId, fileName) => {
                       removeFileId(fileId, fileName);
                     }}
@@ -330,7 +336,12 @@ export default function ChannelTextInputOld() {
           onPaste={(e) => receiveFiles(e)}
         />
 
-        <Button onClick={sendMsg} size={"icon"} class={"shrink-0"}>
+        <Button
+          onClick={sendMsg}
+          disabled={uploadingCount() > 0}
+          size={"icon"}
+          class={"shrink-0"}
+        >
           <IconSend />
         </Button>
 

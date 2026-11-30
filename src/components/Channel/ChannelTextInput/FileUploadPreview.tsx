@@ -32,6 +32,8 @@ import ConvertSizeToHumanSize from "~/utils/ConvertSizeToHumanSize.ts";
 export default function FileUploadPreview(props: {
   file: File;
   dataSetter: (files: string) => void;
+  /** アップロード開始/終了を親へ通知する */
+  onUploadingChange: (uploading: boolean) => void;
   onRemove?: (fileIdBinded: string, fileName: string) => void;
 }) {
   const params = useParams();
@@ -44,6 +46,14 @@ export default function FileUploadPreview(props: {
   const [open, setOpen] = createSignal(false); //エラー表示ダイアログ用
   let fileIdBinded = "";
   let xhr = new XMLHttpRequest(); //onCleanupでのabort用に外スコープへ保持
+  //アップロード中かどうか。完了とクリーンアップの二重通知を防ぐため親ではなく子で持つ
+  let uploading = false;
+
+  const markUploading = (next: boolean) => {
+    if (uploading === next) return;
+    uploading = next;
+    props.onUploadingChange(next);
+  };
 
   /**
    * ファイルをアップロードする
@@ -53,6 +63,7 @@ export default function FileUploadPreview(props: {
 
     //ファイルサイズが大きすぎる場合はモーダルを表示して終了
     if (props.file.size >= storeServerinfo.MessageMaxFileSize) {
+      markUploading(false);
       setResult("error::ファイルサイズが大きすぎます");
       setOpen(true);
       return;
@@ -86,6 +97,7 @@ export default function FileUploadPreview(props: {
 
     //アップロードの結果用
     xhr.addEventListener("load", () => {
+      markUploading(false);
       //削除でabortされた後の応答は無視（送信データに混入させない）
       if (xhr.status === 0) return;
 
@@ -121,14 +133,23 @@ export default function FileUploadPreview(props: {
       }
     });
 
+    //失敗系の終端でもアップロード中フラグを解除する
+    xhr.addEventListener("error", () => markUploading(false));
+    xhr.addEventListener("abort", () => markUploading(false));
+    xhr.addEventListener("timeout", () => markUploading(false));
+
     //アップロード先のURLを指定
     xhr.open("POST", "/api/message/file/upload");
     //アップロードする
     xhr.send(formData);
   };
 
-  onMount(() => uploadFile());
+  onMount(() => {
+    markUploading(true);
+    uploadFile();
+  });
   onCleanup(() => {
+    markUploading(false);
     //完了前削除ならアップロード中断（応答時にIDが親へ渡るのを防ぐ）
     xhr?.abort();
     if (previewUrl()) {

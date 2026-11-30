@@ -20,11 +20,14 @@ export default function ChannelTextInput() {
     setFileIds([...fileIds(), fileId]);
   };
   const [fileInput, setFileInput] = createSignal<File[]>([]); //ファイル選択ダイアログからのファイル入力受け取り用配列
+  const [uploadingCount, setUploadingCount] = createSignal(0); //アップロード中の添付数
   let textinputHandle: IGiracleTextinputHandle | undefined;
 
-  const sendMsg = (text: string) => {
+  const sendMsg = (text: string): boolean => {
+    //アップロード完了前は fileId が揃わないため送信しない
+    if (uploadingCount() > 0) return false;
     //空メッセージは送信しない
-    if (text.trim() === "" && fileIds().length === 0) return;
+    if (text.trim() === "" && fileIds().length === 0) return false;
 
     api.message
       .send({
@@ -42,6 +45,7 @@ export default function ChannelTextInput() {
     setFileIds([]);
     setFileInput([]);
     delete storeReplyingMessageId[params.channelId];
+    return true;
   };
 
   /**
@@ -81,6 +85,9 @@ export default function ChannelTextInput() {
                   <FileUploadPreview
                     file={file}
                     dataSetter={pushFileIds}
+                    onUploadingChange={(uploading) =>
+                      setUploadingCount((count) => count + (uploading ? 1 : -1))
+                    }
                     onRemove={(fileId, fileName) => {
                       removeFileId(fileId, fileName);
                     }}
@@ -129,12 +136,11 @@ export default function ChannelTextInput() {
 
         <Button
           onClick={() => {
-            const text = textinputHandle?.getText() ?? "";
-            if (text.trim() === "" && fileIds().length === 0) return;
-            sendMsg(text);
+            if (!sendMsg(textinputHandle?.getText() ?? "")) return;
             textinputHandle?.clear();
             textinputHandle?.focus();
           }}
+          disabled={uploadingCount() > 0}
           size={"icon"}
           class={"shrink-0"}
         >
