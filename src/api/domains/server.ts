@@ -43,30 +43,30 @@ export const server = {
       BotEnabled?: boolean;
     };
   }> => {
-    let FLAG_RECEIVED = false;
-    const CONTROLLER = new AbortController();
+    // fetch より前にタイマーを張る。応答が返らない場合も abort で必ず終わらせる
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3500);
 
     const res = await fetch("/api/server/config", {
       method: "GET",
       headers: {
         "Content-Type": "application/json",
       },
-      signal: CONTROLLER.signal,
+      signal: controller.signal,
     })
-      .then((response) => {
-        FLAG_RECEIVED = true;
-        return response;
+      .catch((err: unknown) => {
+        // DOMException は環境によって Error を継承しないため両方を見る
+        const errorName =
+          err instanceof Error
+            ? err.name
+            : typeof DOMException !== "undefined" && err instanceof DOMException
+              ? err.name
+              : "";
+        throw errorName === "AbortError"
+          ? new Error("SERVER_CONFIG :: timeout", { cause: err })
+          : new Error("SERVER_CONFIG :: fetch failed", { cause: err });
       })
-      .catch((err) => {
-        throw new Error("SERVER_CONFIG :: fetch failed", { cause: err });
-      });
-
-    setTimeout(() => {
-      if (!FLAG_RECEIVED) {
-        CONTROLLER.abort();
-        throw new Error("SERVER_CONFIG :: timeout");
-      }
-    }, 3500);
+      .finally(() => clearTimeout(timeout));
 
     if (!res.ok) throw new Error(await res.text());
     return res.json();

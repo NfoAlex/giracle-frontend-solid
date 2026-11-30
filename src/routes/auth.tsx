@@ -45,28 +45,16 @@ export default function Auth() {
         console.error("auth :: Cookie認証失敗");
       });
 
-    //サーバー情報を取得、再試行もする
-    await new Promise(async (resolve) => {
-      setTimeout(() => {
-        resolve(true);
-        if (!tempServerinfoLoaded()) {
-          setErrorFetchingServerinfo(true);
-          throw new Error("timeout");
-        }
-      }, 3500);
-      await api.server
-        .config()
-        .then((r) => {
-          setTempServerinfo({ ...tempServerinfo(), ...r.data });
-          setTempServerinfoLoaded(true);
-          setErrorFetchingServerinfo(false);
-          resolve(true);
-        })
-        .catch((e) => {
-          console.error("Auth :: onMount(promise) : e->", e);
-          setErrorFetchingServerinfo(true);
-        });
-    });
+    //サーバー情報を取得(タイムアウトは api.server.config 側が担う)
+    try {
+      const r = await api.server.config();
+      setTempServerinfo({ ...tempServerinfo(), ...r.data });
+      setTempServerinfoLoaded(true);
+      setErrorFetchingServerinfo(false);
+    } catch (e) {
+      console.error("Auth :: firstTrigger : e->", e);
+      setErrorFetchingServerinfo(true);
+    }
   };
 
   onMount(firstTrigger);
