@@ -397,7 +397,7 @@ export default function ChannelContents() {
       const containerAtTop = FnBrowserApis.isScrolledToNearTop();
       const containerAtBottom = FnBrowserApis.isScrolledToVisualBottom();
 
-      const historyState = { ...storeHistory[currentChannelIdNow] };
+      const historyState = storeHistory[currentChannelIdNow];
       if (!historyState) return;
 
       //console.log("ChannelContent :: checkConditionToFetchHistory : トリガー");
@@ -417,7 +417,7 @@ export default function ChannelContents() {
       let flagFetchedHistory = false;
 
       if (checkCanFetchForOlder()) {
-        const oldest = historyState?.history?.at(-1);
+        const oldest = historyState.history.at(-1);
         //console.log("ChannelContent :: FnExecutor.checkConditionToFetchHistory : 古い方向に取得🔷", { isHistoryAtEnd, isHistoryAtTop, containerAtTop, containerAtBottom });
         await FnExecutor.execute([
           {
@@ -433,10 +433,7 @@ export default function ChannelContents() {
         flagFetchedHistory = true;
       }
       if (checkCanFetchForNewer()) {
-        const newest =
-          historyState?.history !== undefined
-            ? historyState?.history[0]
-            : undefined;
+        const newest = historyState.history[0];
         //console.log("ChannelContent :: FnExecutor.checkConditionToFetchHistory : 新しい方向に取得🔶", { isHistoryAtEnd, isHistoryAtTop, containerAtTop, containerAtBottom });
         await FnExecutor.execute([
           {
