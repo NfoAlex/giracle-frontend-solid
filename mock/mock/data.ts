@@ -385,10 +385,20 @@ export function createSeed(): IMockSeed {
         previews: [
           preview(
             1,
-            "https://example.com/design-notes",
-            "デザインノート",
-            "サイドバーとメッセージ一覧の余白についてのメモ。",
+            "javascript:alert(1)",
+            "DANGER javascript",
+            "検証用の不正 scheme。",
           ),
+          {
+            description: "検証用のクエリ付き画像",
+            faviconLink: "https://example.com/f.ico?a=1&b=2#c",
+            id: 99,
+            imageLink: "https://example.com/i.png?a=1&b=2",
+            videoLink: "javascript:alert(2)",
+            title: "IMG QUERY",
+            type: "article",
+            url: "https://example.com/x",
+          },
         ],
       },
       {
