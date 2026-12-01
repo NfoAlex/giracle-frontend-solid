@@ -17,6 +17,37 @@ import ImageWithModal from "~/components/unique/ImageWithModal.tsx";
 import { storeClientConfig } from "~/stores/ClientConfig.store.ts";
 import type { IMessageUrlPreview } from "~/types/Message.ts";
 
+const safeHttpUrl = (raw: string | undefined | null): string | null => {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    return u.protocol === "http:" || u.protocol === "https:"
+      ? u.toString()
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+// javascript: 等の危険な scheme ではリンクを描かずテキスト表示に留める
+const PreviewTitleLink = (props: { url: string; title: string }) => (
+  <Show
+    when={safeHttpUrl(props.url)}
+    fallback={<span class="shrink line-clamp-2">{props.title}</span>}
+  >
+    {(href) => (
+      <a
+        href={href()}
+        target="_blank"
+        rel="noreferrer"
+        class="shrink line-clamp-2"
+      >
+        {props.title}
+      </a>
+    )}
+  </Show>
+);
+
 export default function URLPreview(props: { urlPreview: IMessageUrlPreview }) {
   const [open, setOpen] = createSignal(false);
 
@@ -42,14 +73,10 @@ export default function URLPreview(props: { urlPreview: IMessageUrlPreview }) {
                 <IconLink />
               )}
               <DialogTitle class="truncate">
-                <a
-                  href={props.urlPreview.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  class="shrink line-clamp-2"
-                >
-                  {props.urlPreview.title}
-                </a>
+                <PreviewTitleLink
+                  url={props.urlPreview.url}
+                  title={props.urlPreview.title}
+                />
               </DialogTitle>
             </div>
           </DialogHeader>
@@ -74,15 +101,22 @@ export default function URLPreview(props: { urlPreview: IMessageUrlPreview }) {
               useThumbnail={true}
             />
 
-            <div
-              class={
-                "z-0 absolute inset-0 bg-cover bg-center filter blur-sm w-full h-full rounded-t"
-              }
-              style={`background-image: url(${"/api/message/url-thumbnail?targetUrl=" + props.urlPreview.imageLink});`}
-            ></div>
+            <Show when={props.urlPreview.imageLink}>
+              {(imageLink) => {
+                const thumbUrl = `/api/message/url-thumbnail?targetUrl=${encodeURIComponent(imageLink())}`;
+                return (
+                  <div
+                    class={
+                      "z-0 absolute inset-0 bg-cover bg-center filter blur-sm w-full h-full rounded-t"
+                    }
+                    style={`background-image: url("${thumbUrl}");`}
+                  ></div>
+                );
+              }}
+            </Show>
 
             {/* 動画URLがある場合の表示 */}
-            <Show when={props.urlPreview.videoLink}>
+            <Show when={safeHttpUrl(props.urlPreview.videoLink)}>
               {(videoLink) => (
                 <span class={"absolute bottom-3 right-3 shadow-xl z-50"}>
                   <a href={videoLink()} target="_blank" rel="noreferrer">
@@ -102,21 +136,17 @@ export default function URLPreview(props: { urlPreview: IMessageUrlPreview }) {
                 class={"w-5 h-fit shrink-0 truncate"}
                 src={
                   "/api/message/url-thumbnail?forFavicon=true&targetUrl=" +
-                  props.urlPreview.faviconLink
+                  encodeURIComponent(props.urlPreview.faviconLink)
                 }
                 alt="favicon"
               />
             ) : (
               <IconLink />
             )}
-            <a
-              href={props.urlPreview.url}
-              target="_blank"
-              rel="noreferrer"
-              class="shrink line-clamp-2"
-            >
-              {props.urlPreview.title}
-            </a>
+            <PreviewTitleLink
+              url={props.urlPreview.url}
+              title={props.urlPreview.title}
+            />
           </CardTitle>
         </CardHeader>
         <hr />
