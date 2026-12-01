@@ -51,7 +51,7 @@ const PING_MSG = "ping";
 const PING_INTERVAL_MS = 20_000;
 const RECONNECT_BASE_DELAY_MS = 1_000;
 const RECONNECT_JITTER_MS = 500;
-const RECONNECT_FETCH_LENGTH = 10;
+const RECONNECT_FETCH_LENGTH = 20;
 
 // 受信signal（バックエンド仕様）
 enum EWsSignal {
@@ -158,10 +158,11 @@ const resyncAfterReconnect = () => {
   const readTime = storeMessageReadTime.find(
     (mrt) => mrt.channelId === channelId,
   )?.readTime;
+  //表示側の初期取得と同じ request にして utility 側で合流させる
   FetchHistory(
     channelId,
     { messageTimeFrom: readTime, fetchLength: RECONNECT_FETCH_LENGTH },
-    "newer",
+    "older",
   );
 };
 

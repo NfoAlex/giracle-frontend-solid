@@ -5,14 +5,17 @@ import {
   useStoreHistory,
 } from "~/stores/History.store.ts";
 
-//履歴取得キュー:取得中のリクエストをチャンネルId＋取得方向ごとに保持する
-const fetchQueue = new Map<string, Promise<void>>();
+//履歴取得キュー:取得中のリクエストをchannel/direction/anchor/lengthが完全一致する場合のみ合流させる
+const fetchQueue = new Map<string, Promise<boolean>>();
+//channel/directionごとの最新request key(古い応答を適用しないための番人)
+const latestFetchKeys = new Map<string, string>();
 
 /**
  * 履歴の取得を行う
  * @param _channelId チャンネルId
  * @param _dat メッセージIdとメッセージ時間指定
  * @param _direction 取得方向
+ * @returns 取得に成功したか(古い応答として破棄した場合も true)
  */
 export default function FetchHistory(
   _channelId: string,
@@ -22,15 +25,24 @@ export default function FetchHistory(
     fetchLength?: number | undefined;
   },
   _direction: "older" | "newer" = "older",
-): Promise<void> {
-  //チャンネルと方向が違う取得は互いに巻き添えにしない
-  const key = `${_channelId}:${_direction}`;
+): Promise<boolean> {
+  const baseKey = `${_channelId}:${_direction}`;
+  const key = JSON.stringify([
+    _channelId,
+    _direction,
+    _dat.messageIdFrom ?? null,
+    _dat.messageTimeFrom ?? null,
+    _dat.fetchLength ?? null,
+  ]);
 
-  //同一キーの取得が進行中なら、捨てずにその完了へ合流させる
+  //同一requestが進行中なら新規発行せずその完了へ合流させる
   const running = fetchQueue.get(key);
   if (running) return running;
 
-  const task = (async () => {
+  //このrequestが同じchannel/directionの最新であることを記録する
+  latestFetchKeys.set(baseKey, key);
+
+  const task = (async (): Promise<boolean> => {
     try {
       const response = await api.channel.getHistory({
         channelId: _channelId,
@@ -39,6 +51,10 @@ export default function FetchHistory(
         fetchLength: _dat.fetchLength,
         fetchDirection: _direction,
       });
+
+      //待っている間に別requestが最新になった場合、古いスナップショットは適用しない
+      if (latestFetchKeys.get(baseKey) !== key) return true;
+
       useStoreHistory.updateHistoryPosition(_channelId, {
         atEnd: response.data.atEnd,
         atTop: response.data.atTop,
@@ -47,8 +63,10 @@ export default function FetchHistory(
         produce((prev) => Object.assign(prev, response.data.ImageDimensions)),
       );
       useStoreHistory.insertHistory(_channelId, response.data.history);
+      return true;
     } catch (error) {
-      console.error("ChannelContent :: fetchHistory : エラー->", error);
+      console.error("ChannelContent :: fetchHistory : エラー->", _dat, error);
+      return false;
     } finally {
       // エラー発生時も解除を保証して重複取得ブロックの固着を防ぐ
       fetchQueue.delete(key);
