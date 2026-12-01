@@ -544,9 +544,7 @@ export default function ChannelContents() {
           return newStore;
         });
 
-        const readTime = storeMessageReadTime.find((readTimeObj) => {
-          return readTimeObj.channelId === currentChannelId();
-        })?.readTime;
+        const readTime = storeMessageReadTime[currentChannelId()]?.readTime;
 
         await FnExecutor.execute([
           {

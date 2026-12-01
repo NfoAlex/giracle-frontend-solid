@@ -68,9 +68,7 @@ export default function WSMessageDeleted(dat: {
   }
 
   //比較に使う既読時間を取得する
-  const readTimeHere = storeMessageReadTime.find(
-    (m) => m.channelId === dat.channelId,
-  )?.readTime;
+  const readTimeHere = storeMessageReadTime[dat.channelId]?.readTime;
   if (!readTimeHere) return;
 
   const readTimeDate = new Date(readTimeHere).valueOf();

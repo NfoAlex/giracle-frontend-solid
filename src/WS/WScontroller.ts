@@ -172,9 +172,7 @@ const resyncAfterReconnect = () => {
   const channelId = GetCurrentChannelId();
   if (channelId === undefined) return;
 
-  const readTime = storeMessageReadTime.find(
-    (mrt) => mrt.channelId === channelId,
-  )?.readTime;
+  const readTime = storeMessageReadTime[channelId]?.readTime;
   //表示側の初期取得と同じ request にして utility 側で合流させる
   FetchHistory(
     channelId,

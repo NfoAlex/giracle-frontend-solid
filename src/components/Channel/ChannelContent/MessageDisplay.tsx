@@ -34,11 +34,8 @@ export default function MessageDisplay(props: {
   const editing = () => props.stateEdit[0]() === props.message.id;
 
   //新着線表示用の既読時間取得
-  const targetMessageReadTimeBefore = () => {
-    return storeMessageReadTime.find(
-      (c) => c.channelId === props.message.channelId,
-    )?.readTimeBefore;
-  };
+  const targetMessageReadTimeBefore = () =>
+    storeMessageReadTime[props.message.channelId]?.readTimeBefore;
 
   const displayDateLine = () => {
     const previousMessage =

@@ -16,9 +16,7 @@ function scheduleReadTimePost(channelId: string) {
   setTimeout(() => {
     delete pendingReadTimePosts[channelId];
 
-    const readTime = storeMessageReadTime.find(
-      (r) => r.channelId === channelId,
-    )?.readTime;
+    const readTime = storeMessageReadTime[channelId]?.readTime;
     if (readTime === undefined) return;
 
     api.message.updateReadTime({ channelId, readTime }).catch((err) => {
