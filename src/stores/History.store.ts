@@ -19,6 +19,10 @@ export const [storeImageDimensions, setStoreImageDimensions] = createStore<{
 // 履歴取得(リセット〜応答)の間に届いたメッセージの保留領域
 const pendingMessages: { [channelId: string]: IMessage[] } = {};
 
+// 保持する履歴の上限と、超過時に残す新しい側の件数
+const HISTORY_LIMIT = 120;
+const HISTORY_TRIM_TO_NEWER = 90;
+
 export namespace useStoreHistory {
   /**
    * 履歴Storeに挿入する
@@ -84,13 +88,13 @@ export namespace useStoreHistory {
 
     if (insertDirection === "newer") {
       //古い履歴を削る
-      if (merged.length >= 120) {
-        merged = merged.slice(0, 90);
+      if (merged.length >= HISTORY_LIMIT) {
+        merged = merged.slice(0, HISTORY_TRIM_TO_NEWER);
         setStoreHistory(channelId, "atTop", false);
       }
     } else {
       //新しい方の履歴を削る
-      if (merged.length >= 120) {
+      if (merged.length >= HISTORY_LIMIT) {
         merged = merged.slice(30);
         setStoreHistory(channelId, "atEnd", false);
       }
@@ -140,11 +144,13 @@ export namespace useStoreHistory {
     )
       return;
 
-    //格納
-    setStoreHistory(message.channelId, "history", (prev) => [
-      prepared,
-      ...prev,
-    ]);
+    //格納(上限超過時は古い側を刈り込む)
+    let next = [prepared, ...storeHistory[message.channelId].history];
+    if (next.length >= HISTORY_LIMIT) {
+      next = next.slice(0, HISTORY_TRIM_TO_NEWER);
+      setStoreHistory(message.channelId, "atTop", false);
+    }
+    setStoreHistory(message.channelId, "history", next);
   };
 
   /**
