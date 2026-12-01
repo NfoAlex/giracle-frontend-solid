@@ -1,81 +1,43 @@
 import { api } from "~/api/index.ts";
 import {
-  setStoreMessageReadTime,
+  applyReadTimeForward,
   storeMessageReadTime,
 } from "~/stores/Readtime.store.ts";
 
-function BindToReadTimeStore(
-  channelId: string,
-  readTime: string,
-  currentReadTime?: string,
-  option?: { copyToReadTimeBefore: boolean },
-) {
-  // Store 更新のログを出力
-  console.log(
-    "UpdateReadTimeOnRemoteAndStore :: BindToReadTimeStore : called->",
-    channelId,
-    readTime,
-    currentReadTime,
-    option,
-  );
-  setStoreMessageReadTime((prev) => {
-    const newReadTime = {
-      channelId: channelId,
-      readTime: readTime,
-      readTimeBefore: option?.copyToReadTimeBefore
-        ? readTime
-        : (currentReadTime ?? readTime),
-    };
-    const newStore = prev.filter((c) => c.channelId !== channelId);
-    newStore.push({ ...newReadTime });
-    return newStore;
-  });
+//連投時のPOSTをまとめる(タイマー発火時に最新の既読時間を送る)
+const READTIME_POST_DEBOUNCE_MS = 1000;
+const pendingReadTimePosts: { [channelId: string]: true } = {};
+
+function scheduleReadTimePost(channelId: string) {
+  //保留中ならタイマーは触らない(発火時に最新の既読時間を読む)
+  if (pendingReadTimePosts[channelId]) return;
+
+  pendingReadTimePosts[channelId] = true;
+  setTimeout(() => {
+    delete pendingReadTimePosts[channelId];
+
+    const readTime = storeMessageReadTime.find(
+      (r) => r.channelId === channelId,
+    )?.readTime;
+    if (readTime === undefined) return;
+
+    api.message.updateReadTime({ channelId, readTime }).catch((err) => {
+      console.error("UpdateReadTimeOnRemoteAndStore :: err->", err);
+    });
+  }, READTIME_POST_DEBOUNCE_MS);
 }
 
 /**
  * 既読時間をローカルStoreとサーバーで更新させる
  * @param dat 更新に参照するメッセージデータ
  */
-export default async function UpdateReadTimeOnRemoteAndStore(
+export default function UpdateReadTimeOnRemoteAndStore(
   channelId: string,
   messageCreatedAt: string,
   option?: { copyToReadTimeBefore: boolean },
 ) {
-  //console.log("UpdateReadTimeOnRemoteAndStore :: called->", { channelId, messageCreatedAt, option });
+  //ローカルがすでに新しいなら何もしない
+  if (!applyReadTimeForward(channelId, messageCreatedAt, option)) return;
 
-  const currentReadTime = storeMessageReadTime.find((readTimeJson) => {
-    return readTimeJson.channelId === channelId;
-  })?.readTime;
-
-  //既読時間が現時点で無いなら更新して終了
-  if (currentReadTime === undefined) {
-    BindToReadTimeStore(channelId, messageCreatedAt);
-    await api.message
-      .updateReadTime({
-        channelId,
-        readTime: messageCreatedAt,
-      })
-      .catch((err) => {
-        console.error("UpdateReadTimeOnRemoteAndStore :: err->", err);
-      });
-
-    return;
-  }
-
-  //ローカルがすでに新しいなら停止
-  if (
-    new Date(currentReadTime).valueOf() >= new Date(messageCreatedAt).valueOf()
-  ) {
-    return;
-  }
-
-  BindToReadTimeStore(channelId, messageCreatedAt, currentReadTime, option);
-  await api.message
-    .updateReadTime({
-      channelId,
-      readTime: messageCreatedAt,
-    })
-    .catch((err) => {
-      console.error("UpdateReadTimeOnRemoteAndStore :: err->", err);
-    });
+  scheduleReadTimePost(channelId);
 }
