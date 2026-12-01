@@ -1,4 +1,5 @@
 import { api } from "~/api/index.ts";
+import { setStoreHasNewMessage } from "~/stores/HasNewMessage.store.ts";
 import {
   applyReadTimeForward,
   storeMessageReadTime,
@@ -36,6 +37,9 @@ export default function UpdateReadTimeOnRemoteAndStore(
 ) {
   //ローカルがすでに新しいなら何もしない
   if (!applyReadTimeForward(channelId, messageCreatedAt, option)) return;
+
+  //既読が前進した時点で未読フラグを落とす(同値WSエコーは巻き戻りガードで無視される)
+  setStoreHasNewMessage(channelId, false);
 
   scheduleReadTimePost(channelId);
 }
