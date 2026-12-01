@@ -53,17 +53,11 @@ export namespace useStoreHistory {
       merged = [...current, ...history.slice(1)];
     }
 
-    // 保留分は末端(新しい側)を含む応答でのみ結合する。
-    // older ページの応答しか無い間は次の取得まで保持しておく
-    const currentIsAtEnd =
-      current.length === 0 || storeHistory[channelId]?.atEnd === true;
-    const responseHasEnd = history.length === 0 || insertDirection === "newer";
+    // 保留分は常に最新側(先頭)へ結合する
+    // (保留は live 受信であり現在保持するどのメッセージより新しいため、
+    //  応答方向や atEnd に関わらず結合して表示から落とさない)
     if (pending.length > 0) {
-      if (currentIsAtEnd && responseHasEnd) {
-        merged = [...pending, ...merged];
-      } else {
-        pendingMessages[channelId] = pending;
-      }
+      merged = [...pending, ...merged];
     }
 
     // 同じ id は1件だけ残し、表示中の実体を優先する
@@ -135,7 +129,7 @@ export namespace useStoreHistory {
     if (storeHistory[message.channelId].atEnd === false) {
       pendingMessages[message.channelId] ??= [];
       const bucket = pendingMessages[message.channelId];
-      if (!bucket.some((m) => m.id === prepared.id)) bucket.push(prepared);
+      if (!bucket.some((m) => m.id === prepared.id)) bucket.unshift(prepared);
       return;
     }
 
