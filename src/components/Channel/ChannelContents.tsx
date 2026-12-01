@@ -249,6 +249,7 @@ export default function ChannelContents() {
 
       //スクロール位置は差し替え前のDOMから記録する
       const anchor = FnBrowserApis.captureScrollAnchor();
+      let fetchSucceeded = false;
 
       try {
         const fetched = await FetchHistory(_channelId, _dat, _direction);
@@ -257,6 +258,7 @@ export default function ChannelContents() {
           return;
         }
 
+        fetchSucceeded = true;
         if (!componentDisposed) fetchFalingCount = 0;
         if (componentDisposed || currentChannelId() !== _channelId) return;
 
@@ -276,8 +278,14 @@ export default function ChannelContents() {
       } finally {
         setStateFetchingHistory(false);
 
+        //失敗時（未取得）は後追い再帰しない
+        if (!fetchSucceeded) {
+          pendingHistoryConditionCheck = false;
+        }
+
         //取得中に来た条件確認を1回だけ後追いする
         if (
+          fetchSucceeded &&
           pendingHistoryConditionCheck &&
           !checkingHistoryCondition &&
           !componentDisposed
@@ -376,7 +384,7 @@ export default function ChannelContents() {
     },
 
     checkConditionToFecthHistory: async () => {
-      if (!globalStateChannelMoveDone) return;
+      if (!globalStateChannelMoveDone || componentDisposed) return;
 
       //取得中・確認中は捨てずに後追い1回へ集約する
       if (checkingHistoryCondition || stateFetchingHistory()) {
@@ -387,10 +395,25 @@ export default function ChannelContents() {
       checkingHistoryCondition = true;
       pendingHistoryConditionCheck = false;
 
+      let attemptedFetch = false;
+      let fetchedChannelId = "";
+      let beforeOldestId: string | undefined;
+      let beforeNewestId: string | undefined;
+      let beforeAtTop = false;
+      let beforeAtEnd = false;
+      let beforeLength = 0;
+
       try {
         const currentChannelIdNow = currentChannelId();
         const historyState = storeHistory[currentChannelIdNow];
         if (!historyState) return;
+
+        fetchedChannelId = currentChannelIdNow;
+        beforeOldestId = historyState.history.at(-1)?.id;
+        beforeNewestId = historyState.history[0]?.id;
+        beforeAtTop = historyState.atTop;
+        beforeAtEnd = historyState.atEnd;
+        beforeLength = historyState.history.length;
 
         //履歴Storeが初期化されたうえでの取得判別だと既読時間から取って終わり
         if (
@@ -398,11 +421,13 @@ export default function ChannelContents() {
           !historyState.atTop &&
           historyState.history.length === 0
         ) {
+          attemptedFetch = true;
           await FnExecutor.executePreset.fetchFromLastRead();
           return;
         }
 
         if (!historyState.atTop && FnBrowserApis.isScrolledToNearTop()) {
+          attemptedFetch = true;
           const oldest = historyState.history.at(-1);
           await FnExecutor.execute([
             {
@@ -417,13 +442,20 @@ export default function ChannelContents() {
           ]);
         }
 
-        //older 取得中にチャンネルが変わったら、その結果で newer を撃たない
-        if (currentChannelId() !== currentChannelIdNow) return;
+        //older 取得中にチャンネルが変わった、または待機・破棄状態なら newer を撃たない
+        if (
+          currentChannelId() !== currentChannelIdNow ||
+          stateFetchingHistory() ||
+          componentDisposed
+        ) {
+          return;
+        }
 
         const latestState = storeHistory[currentChannelIdNow];
         if (!latestState) return;
 
         if (!latestState.atEnd && FnBrowserApis.isScrolledToVisualBottom()) {
+          attemptedFetch = true;
           const newest = latestState.history[0];
           await FnExecutor.execute([
             {
@@ -440,6 +472,23 @@ export default function ChannelContents() {
         }
       } finally {
         checkingHistoryCondition = false;
+
+        //取得前後で境界・件数が変わらない（未取得・無進捗）なら後追い再帰しない
+        const afterState = fetchedChannelId
+          ? storeHistory[fetchedChannelId]
+          : undefined;
+        const unchangedAfterFetch =
+          attemptedFetch &&
+          currentChannelId() === fetchedChannelId &&
+          afterState?.history.at(-1)?.id === beforeOldestId &&
+          afterState?.history[0]?.id === beforeNewestId &&
+          afterState?.atTop === beforeAtTop &&
+          afterState?.atEnd === beforeAtEnd &&
+          afterState?.history.length === beforeLength;
+
+        if (unchangedAfterFetch) {
+          pendingHistoryConditionCheck = false;
+        }
 
         //実行中に積まれた確認を1回だけ処理する(自己再帰はしない)
         if (
