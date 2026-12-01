@@ -125,7 +125,11 @@ export default function Search() {
         //console.log("Search :: search :: r ->", r);
         //挿入かどうかで処理を分ける
         if (insertMode) {
-          setSearchResults((prev) => [...prev, ...result]);
+          // offset ページングは新着で境界がずれて同一メッセージが再取得されるため id で排除する
+          setSearchResults((prev) => {
+            const seen = new Set(prev.map((m) => m.id));
+            return [...prev, ...result.filter((m) => !seen.has(m.id))];
+          });
           setLoadIndex(nextLoadIndex);
         } else {
           setLoadIndex(1); //リセット
