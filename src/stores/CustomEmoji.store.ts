@@ -1,11 +1,15 @@
 import { Database } from "emoji-picker-element";
 import type { CustomEmoji, Emoji } from "emoji-picker-element/shared.js";
+import { createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
 import type { ICustomEmoji } from "~/types/Message.ts";
 
 export const [storeCustomEmoji, setStoreCustomEmoji] = createStore<
   ICustomEmoji[]
 >([]);
+const [customEmojiVersion, setCustomEmojiVersion] = createSignal(0);
+
+export { customEmojiVersion };
 export const emojiDB = new Database();
 
 // 同一絵文字コードの検索を1つのPromiseに集約するキャッシュ(挿入順=LRU順)
@@ -20,6 +24,7 @@ const applyEmojiDataset = () => {
   //カスタム絵文字は標準ショートコードを上書きできるため、古いキャッシュを捨てる
   emojiRequestCache.clear();
   emojiDB.customEmoji = useStoreCustomEmoji.getEmojiDatasetWithCustomEmoji();
+  setCustomEmojiVersion((v) => v + 1);
 };
 
 export namespace useStoreCustomEmoji {
