@@ -469,6 +469,11 @@ export default function ChannelContents() {
             { action: "waitToDraw" },
             { action: "tryUpdateReadTime" },
           ]);
+        } else if (FnBrowserApis.isScrolledToVisualBottom()) {
+          await FnExecutor.execute([
+            { action: "waitToDraw" },
+            { action: "tryUpdateReadTime" },
+          ]);
         }
       } finally {
         checkingHistoryCondition = false;
