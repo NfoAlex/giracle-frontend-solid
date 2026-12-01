@@ -28,9 +28,10 @@ export default function WSInboxAdded(dat: {
   const notifEnabled =
     storeNotificationConfig.enabled && storeNotificationConfig.mode !== "off";
   const wantsInbox =
-    notifEnabled ||
-    (storeClientConfig.notification.notifyInbox &&
-      !storeClientConfig.notification.notifyAll);
+    notifEnabled &&
+    (storeNotificationConfig.mode === "all" ||
+      (storeClientConfig.notification.notifyInbox &&
+        !storeClientConfig.notification.notifyAll));
   if (
     !hasFocus &&
     wantsInbox &&

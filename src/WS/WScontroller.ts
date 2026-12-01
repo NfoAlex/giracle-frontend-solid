@@ -42,6 +42,11 @@ let FLAGwsError = false;
 let FLAGwsReconnect = false;
 //PING送信タイマー（再接続毎に蓄積しないようmodule変数化）
 let pingInterval: ReturnType<typeof setInterval> | undefined;
+//再接続の試行回数と予約タイマー（指数バックオフ）
+let reconnectAttempts = 0;
+let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+//連続で pong が返らない回数（半開接続の検出）
+let missedPongCount = 0;
 
 // バックエンド仕様値
 const WS_ENDPOINT = "/ws";
@@ -50,8 +55,9 @@ const WS_TOKEN_INVALID = "token not valid";
 const PING_MSG = "ping";
 const PING_INTERVAL_MS = 20_000;
 const RECONNECT_BASE_DELAY_MS = 1_000;
+const RECONNECT_MAX_DELAY_MS = 30_000;
 const RECONNECT_JITTER_MS = 500;
-const RECONNECT_FETCH_LENGTH = 10;
+const RECONNECT_FETCH_LENGTH = 20;
 
 // 受信signal（バックエンド仕様）
 enum EWsSignal {
@@ -112,14 +118,25 @@ const HANDLERS: Record<EWsSignal, TWsHandler> = {
 };
 
 // PING多重生成防止のため既存タイマー解除して開始
-const startPing = () => {
+// 連続2回 pong が返らない接続は半開とみなし close させる
+const startPing = (socket: WebSocket) => {
   stopPing();
+  missedPongCount = 0;
+
   pingInterval = setInterval(() => {
-    if (ws?.readyState !== WebSocket.OPEN) {
+    if (socket !== ws || socket.readyState !== WebSocket.OPEN) {
       stopPing();
       return;
     }
-    ws.send(JSON.stringify({ signal: PING_MSG, data: PING_MSG }));
+
+    if (missedPongCount >= 2) {
+      // close から onclose 通知経由で再接続させる
+      socket.close();
+      return;
+    }
+
+    socket.send(JSON.stringify({ signal: PING_MSG, data: PING_MSG }));
+    missedPongCount++;
   }, PING_INTERVAL_MS);
 };
 
@@ -155,23 +172,51 @@ const resyncAfterReconnect = () => {
   const channelId = GetCurrentChannelId();
   if (channelId === undefined) return;
 
-  const readTime = storeMessageReadTime.find(
-    (mrt) => mrt.channelId === channelId,
-  )?.readTime;
+  const readTime = storeMessageReadTime[channelId]?.readTime;
+  //表示側の初期取得と同じ request にして utility 側で合流させる
   FetchHistory(
     channelId,
     { messageTimeFrom: readTime, fetchLength: RECONNECT_FETCH_LENGTH },
-    "newer",
+    "older",
   );
 };
 
+// 指数バックオフで再接続を1本だけ予約する
+const scheduleReconnect = () => {
+  if (FLAGwsError || !storeAppStatus.loggedIn || reconnectTimer !== undefined)
+    return;
+
+  FLAGwsReconnect = true;
+  const delay =
+    Math.min(
+      RECONNECT_MAX_DELAY_MS,
+      RECONNECT_BASE_DELAY_MS * 2 ** reconnectAttempts,
+    ) +
+    Math.random() * RECONNECT_JITTER_MS;
+  reconnectAttempts++;
+
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = undefined;
+    initWS();
+  }, delay);
+};
+
 export const initWS = (): void => {
-  //既に接続済みの場合は再接続しない
-  if (ws === undefined || ws.readyState === WebSocket.CLOSED) {
-    ws = new WebSocket(WS_ENDPOINT);
+  //OPEN/CONNECTING/CLOSING の socket は再利用し、handler も再代入しない
+  if (ws !== undefined && ws.readyState !== WebSocket.CLOSED) return;
+
+  //予約済みの再接続と二重に接続しない
+  if (reconnectTimer !== undefined) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = undefined;
   }
 
-  ws.onmessage = (event) => {
+  const socket = new WebSocket(WS_ENDPOINT);
+  ws = socket;
+
+  socket.onmessage = (event) => {
+    //旧socketの遅延イベントが新socketを操作しないようにする
+    if (socket !== ws) return;
     if (typeof event.data !== "string") return;
 
     try {
@@ -185,9 +230,19 @@ export const initWS = (): void => {
         FLAGwsError = true;
         //認証状態を無効化して AuthGuard による /auth へのリダイレクトを促す
         storeAppStatus.loggedIn = false;
-        //旧socketを閉じないとinitWSがCLOSED判定できず再利用されてしまう
-        ws?.close();
+        //予約済みの再接続も止める
+        if (reconnectTimer !== undefined) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = undefined;
+        }
+        socket.close();
 
+        return;
+      }
+
+      //application-level の pong は再接続判定にだけ使う
+      if (json.signal === "pong") {
+        missedPongCount = 0;
         return;
       }
 
@@ -205,11 +260,15 @@ export const initWS = (): void => {
     }
   };
 
-  ws.onopen = () => {
+  socket.onopen = () => {
+    if (socket !== ws) return;
+
+    //接続できたので次の障害は初回遅延からやり直す
+    reconnectAttempts = 0;
     FLAGwsError = false;
     storeAppStatus.wsConnected = true;
 
-    startPing();
+    startPing(socket);
     fetchOnlineUsers();
 
     //初回接続時は再同期不要
@@ -220,40 +279,36 @@ export const initWS = (): void => {
     resyncAfterReconnect();
   };
 
-  ws.onerror = (event) => {
+  socket.onerror = (event) => {
+    if (socket !== ws) return;
     console.error("WScontroller :: initWS(.onerror) : error->", event);
   };
 
-  ws.onclose = () => {
+  socket.onclose = () => {
+    if (socket !== ws) return;
+
     storeAppStatus.wsConnected = false;
     //旧socket向けping蓄積防止
     stopPing();
 
-    //エラーで閉じられた場合は再接続しない
-    if (FLAGwsError) return;
+    //エラーで閉じられた場合・ログアウト後は再接続しない
+    if (FLAGwsError || !storeAppStatus.loggedIn) return;
 
-    //再接続
-    setTimeout(
-      () => {
-        FLAGwsReconnect = true;
-        initWS();
-      },
-      Math.random() * RECONNECT_JITTER_MS + RECONNECT_BASE_DELAY_MS,
-    );
+    scheduleReconnect();
   };
 };
 
 // スマホ用のブラウザ可視状態が変更されたときのイベントリスナー
 //再接続毎に登録すると重複するためinitWS外で一度だけ登録
 document.addEventListener("visibilitychange", () => {
-  if (ws === undefined) return;
-  if (document.visibilityState === "visible") {
-    // ブラウザがアクティブになったときに WebSocket の接続状態を確認
-    if (
-      ws.readyState !== WebSocket.OPEN &&
-      ws.readyState !== WebSocket.CONNECTING
-    ) {
-      initWS();
-    }
-  }
+  if (document.visibilityState !== "visible") return;
+  if (!storeAppStatus.loggedIn || FLAGwsError) return;
+
+  //接続中・予約済みの再接続がある場合はその経路に任せる
+  if (ws !== undefined && ws.readyState !== WebSocket.CLOSED) return;
+  if (reconnectTimer !== undefined) return;
+
+  FLAGwsReconnect = true;
+  reconnectAttempts = 0;
+  initWS();
 });

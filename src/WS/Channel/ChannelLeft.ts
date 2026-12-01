@@ -8,15 +8,17 @@ import {
   setStoreMyUserinfo,
   storeMyUserinfo,
 } from "~/stores/MyUserinfo.store.ts";
+import { ExternalNavigater } from "~/utils/ExternalNavigater.ts";
+import GetCurrentChannelId from "~/utils/GetCurrentChannelId.ts";
 
 export default function WSChannelLeft(dat: { channelId: string }) {
-  //履歴削除
+  //履歴初期化(退出済みチャンネルでも安全に参照できる空状態にする)
   if (storeHistory[dat.channelId] !== undefined) {
-    setStoreHistory(
-      produce((prev) => {
-        delete prev[dat.channelId];
-      }),
-    );
+    setStoreHistory(dat.channelId, {
+      history: [],
+      atTop: false,
+      atEnd: false,
+    });
   }
 
   //新着削除
@@ -26,6 +28,11 @@ export default function WSChannelLeft(dat: { channelId: string }) {
         delete prev[dat.channelId];
       }),
     );
+  }
+
+  //閲覧中のチャンネルならチャンネル画面から戻す
+  if (GetCurrentChannelId() === dat.channelId) {
+    ExternalNavigater.navi({ to: "/app" });
   }
 
   //未参加なら更新不要

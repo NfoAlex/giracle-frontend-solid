@@ -1,8 +1,8 @@
 /// <reference lib="webworker" />
 
 type PushPayload = {
-  title: string;
-  body: string;
+  title?: string;
+  body?: string;
   icon?: string;
   badge?: string;
   tag?: string;
@@ -29,6 +29,30 @@ sw.addEventListener("fetch", () => {
   // 何もせずブラウザ既定処理に委ねる
 });
 
+const ALIVE_TIMEOUT_MS = 500;
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// タブへ WS の生存を問い合わせる。返信が無ければ(タブ無し/固まった)死んでいる扱い。
+const isWsAlive = (client: Client): Promise<boolean> => {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  const channel = new MessageChannel();
+  const timer = setTimeout(() => {
+    channel.port1.close();
+    resolve(false);
+  }, ALIVE_TIMEOUT_MS);
+
+  channel.port1.onmessage = (ev) => {
+    clearTimeout(timer);
+    channel.port1.close();
+    resolve((ev.data as { alive?: boolean } | null)?.alive === true);
+  };
+
+  client.postMessage({ type: "sw:ws-alive" }, [channel.port2]);
+
+  return promise;
+};
+
 sw.addEventListener("push", (event) => {
   if (!event.data) return;
 
@@ -40,27 +64,27 @@ sw.addEventListener("push", (event) => {
   }
 
   const { title, body, icon, badge, tag, data } = payload;
+  const safeTitle = typeof title === "string" && title ? title : "Giracle";
+  const safeBody = typeof body === "string" ? body : "";
 
   event.waitUntil(
     (async () => {
-      // Giracle が開いている(フォーカスされていなくても)タブが存在するなら
-      // Web ソケット経由の通知経路がそちらで動くのでSW側は通知しない。
-      // これで「タブ開きっぱなし + 非フォーカス」で二重通知になる問題を防ぐ。
-      const windowClients = await sw.clients.matchAll({
-        type: "window",
-        includeUncontrolled: true,
-      });
-      const hasGiracleClient = windowClients.some((c) => {
+      // 同一 origin のタブが WS 接続を保っている間はそのタブが通知を出すので
+      // SW 側は通知しない(二重通知防止)。WS が切れているタブしか無ければ通知する。
+      const windowClients = (
+        await sw.clients.matchAll({ type: "window", includeUncontrolled: true })
+      ).filter((c) => {
         try {
           return new URL(c.url).origin === sw.location.origin;
         } catch {
           return false;
         }
       });
-      if (hasGiracleClient) return;
+      const alive = await Promise.all(windowClients.map(isWsAlive));
+      if (alive.some(Boolean)) return;
 
-      await sw.registration.showNotification(title, {
-        body,
+      await sw.registration.showNotification(safeTitle, {
+        body: safeBody,
         icon: icon ?? "/favicon.svg",
         badge: badge ?? "/favicon.svg",
         tag,
@@ -74,7 +98,8 @@ sw.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const channelId = (event.notification.data as { channelId?: string } | null)
     ?.channelId;
-  const targetPath = channelId ? `/app/channel/${channelId}` : "/app";
+  const targetPath =
+    channelId && UUID_RE.test(channelId) ? `/app/channel/${channelId}` : "/app";
 
   event.waitUntil(
     (async () => {

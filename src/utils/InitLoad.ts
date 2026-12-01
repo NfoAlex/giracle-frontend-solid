@@ -9,7 +9,7 @@ import {
   setStoreMutedChannels,
   setStoreNotificationConfig,
 } from "~/stores/Notification.store.ts";
-import { setStoreMessageReadTime } from "~/stores/Readtime.store.ts";
+import { applyReadTimeForward } from "~/stores/Readtime.store.ts";
 import { setStoreRoleInfo } from "~/stores/RoleInfo.store.ts";
 import { useStoreServerinfo } from "~/stores/Serverinfo.store.ts";
 import type { IRole } from "~/types/Role.ts";
@@ -59,9 +59,10 @@ export default function InitLoad(_userId: string, initWsToo = false) {
   api.message
     .getReadTime()
     .then((r) => {
-      setStoreMessageReadTime(
-        r.data.map((r) => ({ ...r, readTimeBefore: r.readTime })),
-      );
+      //再接続時もローカルの前進値を巻き戻さないよう前進マージする
+      for (const entry of r.data) {
+        applyReadTimeForward(entry.channelId, entry.readTime);
+      }
     })
     .catch((e) => console.error("InitLoad :: message.getReadTime error", e));
 

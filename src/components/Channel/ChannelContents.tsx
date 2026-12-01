@@ -9,18 +9,12 @@ import {
   onMount,
   Show,
 } from "solid-js";
-import { produce } from "solid-js/store";
-import { api } from "~/api/index.ts";
 import { storeClientConfig } from "~/stores/ClientConfig.store.ts";
-import {
-  setStoreHistory,
-  setStoreImageDimensions,
-  storeHistory,
-  useStoreHistory,
-} from "~/stores/History.store.ts";
+import { setStoreHistory, storeHistory } from "~/stores/History.store.ts";
 import { storeMyUserinfo } from "~/stores/MyUserinfo.store.ts";
 import { storeMessageReadTime } from "~/stores/Readtime.store.ts";
 import type { IMessage } from "~/types/Message.tsx";
+import FetchHistory from "~/utils/FethchHistory.ts";
 import UpdateReadTimeOnRemoteAndStore from "~/utils/UpdateReadTimeOnRemoteAndStore.util.ts";
 import { Button } from "../ui/button.tsx";
 import { showToast } from "../ui/toast.tsx";
@@ -40,6 +34,11 @@ export default function ChannelContents() {
   const historyElementId = "history";
   const [stateFetchingHistory, setStateFetchingHistory] = createSignal(false);
   let globalStateChannelMoveDone = false;
+  //条件確認の再入防止(取得中の要求はpendingとして1回だけ後追いする)
+  let checkingHistoryCondition = false;
+  let pendingHistoryConditionCheck = false;
+  //component破棄後のscroll/DOM操作を止める
+  let componentDisposed = false;
 
   const FnBrowserApis = {
     getHistoryElement: () => {
@@ -248,56 +247,53 @@ export default function ChannelContents() {
         return;
       }
 
-      await api.channel
-        .getHistory({
-          channelId: _channelId,
-          messageIdFrom: _dat.messageIdFrom,
-          messageTimeFrom: _dat.messageTimeFrom,
-          fetchLength: _dat.fetchLength,
-          fetchDirection: _direction,
-        })
-        .then(async (r) => {
-          //console.log("ChannelContent :: FnHistoryController.fetchHistory : r->", r);
-          //if (r.data.history.length === 0) { console.log("ChannelContent :: fetchHistory : 履歴がありません"); return; }
-          useStoreHistory.updateHistoryPosition(_channelId, {
-            atEnd: r.data.atEnd,
-            atTop: r.data.atTop,
-          });
-          setStoreImageDimensions(
-            produce((prev) => Object.assign(prev, r.data.ImageDimensions)),
-          );
+      //スクロール位置は差し替え前のDOMから記録する
+      const anchor = FnBrowserApis.captureScrollAnchor();
+      let fetchSucceeded = false;
 
-          //スクロール位置記憶
-          let anchor = null;
-          anchor = FnBrowserApis.captureScrollAnchor();
+      try {
+        const fetched = await FetchHistory(_channelId, _dat, _direction);
+        if (fetched === false) {
+          if (!componentDisposed) fetchFalingCount++;
+          return;
+        }
 
-          useStoreHistory.insertHistory(r.data.history);
+        fetchSucceeded = true;
+        if (!componentDisposed) fetchFalingCount = 0;
+        if (componentDisposed || currentChannelId() !== _channelId) return;
 
-          //新着線へ移動させる
-          if (_scrollToNewMessageLine) {
-            await FnBrowserApis.waitForDomToSettle();
-            const newLine = document.querySelector("#NEW_LINE");
-            if (newLine) {
-              //smooth 中に他経路の restoreScrollFromAnchor が scrollTop を上書きして中断されるため即時移動（auto は CSS の scroll-behavior 依存）
-              newLine.scrollIntoView({ behavior: "instant", block: "center" });
-              return; //移動できたらここで停止
-            }
-          }
-
+        //新着線へ移動させる
+        if (_scrollToNewMessageLine) {
           await FnBrowserApis.waitForDomToSettle();
-          FnBrowserApis.restoreScrollFromAnchor(anchor);
-        })
-        .catch((e) => {
-          fetchFalingCount++;
-          console.warn(
-            "ChannelContent :: FnHistoryControllers.fetchHistory : エラー->",
-            _dat,
-            e,
-          );
-        })
-        .finally(() => {
-          setStateFetchingHistory(false);
-        });
+          const newLine = document.querySelector("#NEW_LINE");
+          if (newLine) {
+            //smooth 中に他経路の restoreScrollFromAnchor が scrollTop を上書きして中断されるため即時移動（auto は CSS の scroll-behavior 依存）
+            newLine.scrollIntoView({ behavior: "instant", block: "center" });
+            return; //移動できたらここで停止
+          }
+        }
+
+        await FnBrowserApis.waitForDomToSettle();
+        FnBrowserApis.restoreScrollFromAnchor(anchor);
+      } finally {
+        setStateFetchingHistory(false);
+
+        //失敗時（未取得）は後追い再帰しない
+        if (!fetchSucceeded) {
+          pendingHistoryConditionCheck = false;
+        }
+
+        //取得中に来た条件確認を1回だけ後追いする
+        if (
+          fetchSucceeded &&
+          pendingHistoryConditionCheck &&
+          !checkingHistoryCondition &&
+          !componentDisposed
+        ) {
+          pendingHistoryConditionCheck = false;
+          await FnExecutor.checkConditionToFecthHistory();
+        }
+      }
     },
 
     /**
@@ -388,72 +384,128 @@ export default function ChannelContents() {
     },
 
     checkConditionToFecthHistory: async () => {
-      if (!globalStateChannelMoveDone) return;
+      if (!globalStateChannelMoveDone || componentDisposed) return;
 
-      const currentChannelIdNow = currentChannelId();
-
-      const isHistoryAtEnd = storeHistory[currentChannelIdNow]?.atEnd;
-      const isHistoryAtTop = storeHistory[currentChannelIdNow]?.atTop;
-      const containerAtTop = FnBrowserApis.isScrolledToNearTop();
-      const containerAtBottom = FnBrowserApis.isScrolledToVisualBottom();
-
-      const historyState = { ...storeHistory[currentChannelIdNow] };
-      if (!historyState) return;
-
-      //console.log("ChannelContent :: checkConditionToFetchHistory : トリガー");
-
-      //履歴Storeが初期化されたうえでの取得判別だと既読時間から取って終わり
-      if (
-        !historyState.atEnd &&
-        !historyState.atTop &&
-        historyState.history.length === 0
-      ) {
-        await FnExecutor.executePreset.fetchFromLastRead();
+      //取得中・確認中は捨てずに後追い1回へ集約する
+      if (checkingHistoryCondition || stateFetchingHistory()) {
+        pendingHistoryConditionCheck = true;
         return;
       }
 
-      const checkCanFetchForOlder = () => !isHistoryAtTop && containerAtTop;
-      const checkCanFetchForNewer = () => !isHistoryAtEnd && containerAtBottom;
-      let flagFetchedHistory = false;
+      checkingHistoryCondition = true;
+      pendingHistoryConditionCheck = false;
 
-      if (checkCanFetchForOlder()) {
-        const oldest = historyState?.history?.at(-1);
-        //console.log("ChannelContent :: FnExecutor.checkConditionToFetchHistory : 古い方向に取得🔷", { isHistoryAtEnd, isHistoryAtTop, containerAtTop, containerAtBottom });
-        await FnExecutor.execute([
-          {
-            action: "fetchHistory",
-            option: [
-              currentChannelIdNow,
-              { messageIdFrom: oldest?.id },
-              "older",
-            ],
-          },
-          { action: "waitToDraw" },
-        ]);
-        flagFetchedHistory = true;
-      }
-      if (checkCanFetchForNewer()) {
-        const newest =
-          historyState?.history !== undefined
-            ? historyState?.history[0]
-            : undefined;
-        //console.log("ChannelContent :: FnExecutor.checkConditionToFetchHistory : 新しい方向に取得🔶", { isHistoryAtEnd, isHistoryAtTop, containerAtTop, containerAtBottom });
-        await FnExecutor.execute([
-          {
-            action: "fetchHistory",
-            option: [
-              currentChannelIdNow,
-              { messageIdFrom: newest?.id },
-              "newer",
-            ],
-          },
-          { action: "waitToDraw" },
-          { action: "tryUpdateReadTime" },
-        ]);
-        flagFetchedHistory = true;
-      }
+      let attemptedFetch = false;
+      let fetchedChannelId = "";
+      let beforeOldestId: string | undefined;
+      let beforeNewestId: string | undefined;
+      let beforeAtTop = false;
+      let beforeAtEnd = false;
+      let beforeLength = 0;
 
-      if (flagFetchedHistory) await FnExecutor.checkConditionToFecthHistory();
+      try {
+        const currentChannelIdNow = currentChannelId();
+        const historyState = storeHistory[currentChannelIdNow];
+        if (!historyState) return;
+
+        fetchedChannelId = currentChannelIdNow;
+        beforeOldestId = historyState.history.at(-1)?.id;
+        beforeNewestId = historyState.history[0]?.id;
+        beforeAtTop = historyState.atTop;
+        beforeAtEnd = historyState.atEnd;
+        beforeLength = historyState.history.length;
+
+        //履歴Storeが初期化されたうえでの取得判別だと既読時間から取って終わり
+        if (
+          !historyState.atEnd &&
+          !historyState.atTop &&
+          historyState.history.length === 0
+        ) {
+          attemptedFetch = true;
+          await FnExecutor.executePreset.fetchFromLastRead();
+          return;
+        }
+
+        if (!historyState.atTop && FnBrowserApis.isScrolledToNearTop()) {
+          attemptedFetch = true;
+          const oldest = historyState.history.at(-1);
+          await FnExecutor.execute([
+            {
+              action: "fetchHistory",
+              option: [
+                currentChannelIdNow,
+                { messageIdFrom: oldest?.id },
+                "older",
+              ],
+            },
+            { action: "waitToDraw" },
+          ]);
+        }
+
+        //older 取得中にチャンネルが変わった、または待機・破棄状態なら newer を撃たない
+        if (
+          currentChannelId() !== currentChannelIdNow ||
+          stateFetchingHistory() ||
+          componentDisposed
+        ) {
+          return;
+        }
+
+        const latestState = storeHistory[currentChannelIdNow];
+        if (!latestState) return;
+
+        if (!latestState.atEnd && FnBrowserApis.isScrolledToVisualBottom()) {
+          attemptedFetch = true;
+          const newest = latestState.history[0];
+          await FnExecutor.execute([
+            {
+              action: "fetchHistory",
+              option: [
+                currentChannelIdNow,
+                { messageIdFrom: newest?.id },
+                "newer",
+              ],
+            },
+            { action: "waitToDraw" },
+            { action: "tryUpdateReadTime" },
+          ]);
+        } else if (FnBrowserApis.isScrolledToVisualBottom()) {
+          await FnExecutor.execute([
+            { action: "waitToDraw" },
+            { action: "tryUpdateReadTime" },
+          ]);
+        }
+      } finally {
+        checkingHistoryCondition = false;
+
+        //取得前後で境界・件数が変わらない（未取得・無進捗）なら後追い再帰しない
+        const afterState = fetchedChannelId
+          ? storeHistory[fetchedChannelId]
+          : undefined;
+        const unchangedAfterFetch =
+          attemptedFetch &&
+          currentChannelId() === fetchedChannelId &&
+          afterState?.history.at(-1)?.id === beforeOldestId &&
+          afterState?.history[0]?.id === beforeNewestId &&
+          afterState?.atTop === beforeAtTop &&
+          afterState?.atEnd === beforeAtEnd &&
+          afterState?.history.length === beforeLength;
+
+        if (unchangedAfterFetch) {
+          pendingHistoryConditionCheck = false;
+        }
+
+        //実行中に積まれた確認を1回だけ処理する(自己再帰はしない)
+        if (
+          pendingHistoryConditionCheck &&
+          globalStateChannelMoveDone &&
+          !stateFetchingHistory() &&
+          !componentDisposed
+        ) {
+          pendingHistoryConditionCheck = false;
+          await FnExecutor.checkConditionToFecthHistory();
+        }
+      }
     },
 
     executePreset: {
@@ -497,9 +549,7 @@ export default function ChannelContents() {
           return newStore;
         });
 
-        const readTime = storeMessageReadTime.find((readTimeObj) => {
-          return readTimeObj.channelId === currentChannelId();
-        })?.readTime;
+        const readTime = storeMessageReadTime[currentChannelId()]?.readTime;
 
         await FnExecutor.execute([
           {
@@ -770,6 +820,7 @@ export default function ChannelContents() {
   });
 
   onCleanup(() => {
+    componentDisposed = true;
     clearTimeout(retryFetchTimer);
 
     const el = FnBrowserApis.getHistoryElement();

@@ -128,10 +128,16 @@ export const routes: MockRoute[] = [
       const length = Number(q.get("length") ?? 100) || 100;
       const username = q.get("username");
       const joinedChannel = q.get("joinedChannel");
+      const cursorUserId = q.get("cursorUserId");
       let users = ctx.store.users;
       if (username) users = users.filter((u) => u.name.includes(username));
       if (joinedChannel) {
         users = users.filter((u) => isJoined(u.id, joinedChannel));
+      }
+      if (cursorUserId) {
+        // カーソル以降を返す。不明なら先頭から（安全側）
+        const idx = users.findIndex((u) => u.id === cursorUserId);
+        if (idx !== -1) users = users.slice(idx + 1);
       }
       json(ctx.res, "", users.slice(0, length).map(publicUser));
     },

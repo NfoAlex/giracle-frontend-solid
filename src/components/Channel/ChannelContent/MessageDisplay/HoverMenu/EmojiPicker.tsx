@@ -1,10 +1,52 @@
 import { Picker } from "emoji-picker-element";
 import ja from "emoji-picker-element/i18n/ja.js";
 import type { EmojiClickEvent } from "emoji-picker-element/shared.ts";
-import { createSignal, onCleanup, onMount } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { api } from "~/api/index.ts";
-import { useStoreCustomEmoji } from "~/stores/CustomEmoji.store.ts";
+import {
+  customEmojiVersion,
+  useStoreCustomEmoji,
+} from "~/stores/CustomEmoji.store.ts";
 import type { IMessage } from "~/types/Message.ts";
+
+let sharedPicker: Picker | null = null;
+let syncedCustomEmojiVersion = -1;
+let pickerParkingContainer: HTMLDivElement | null = null;
+
+/**
+ * 閉じたピッカーをDOM接続状態のまま退避し、IndexedDB/ShadowDOM破棄を防ぐ
+ */
+const getPickerParkingContainer = () => {
+  if (!pickerParkingContainer?.isConnected) {
+    pickerParkingContainer = document.createElement("div");
+    pickerParkingContainer.hidden = true;
+    pickerParkingContainer.setAttribute("aria-hidden", "true");
+    document.body.appendChild(pickerParkingContainer);
+  }
+  return pickerParkingContainer;
+};
+
+/**
+ * モジュールスコープで単一のPickerを遅延生成して使い回す
+ */
+const getSharedPicker = () => {
+  if (!sharedPicker) {
+    sharedPicker = new Picker({
+      customCategorySorting: (a, _b) => {
+        if (a === "Custom") return 1;
+        return -1;
+      },
+      locale: "ja",
+      i18n: ja,
+      customEmoji: useStoreCustomEmoji.getEmojiDatasetWithCustomEmoji(),
+    });
+    sharedPicker.style.setProperty("--border-radius", "0.5rem");
+    sharedPicker.style.setProperty("max-width", "90vw");
+    sharedPicker.style.setProperty("--border-size", "1.5px");
+    syncedCustomEmojiVersion = customEmojiVersion();
+  }
+  return sharedPicker;
+};
 
 export default function EmojiPicker(props: {
   message: IMessage;
@@ -14,14 +56,14 @@ export default function EmojiPicker(props: {
   const [onUpperHalf, setOnUpperHalf] = createSignal(false);
   const [shiftPressed, setShiftPressed] = createSignal(false);
 
-  const picker = new Picker({
-    customCategorySorting: (a, b) => {
-      if (a === "Custom") return 1;
-      return -1;
-    },
-    locale: "ja",
-    i18n: ja,
-    customEmoji: [...useStoreCustomEmoji.getEmojiDatasetWithCustomEmoji()],
+  const picker = getSharedPicker();
+
+  createEffect(() => {
+    const version = customEmojiVersion();
+    if (syncedCustomEmojiVersion !== version) {
+      picker.customEmoji = useStoreCustomEmoji.getEmojiDatasetWithCustomEmoji();
+      syncedCustomEmojiVersion = version;
+    }
   });
 
   /**
@@ -130,9 +172,8 @@ export default function EmojiPicker(props: {
     //console.log("EmojiPicker :: onMount : emoji-picker-element", Picker);
 
     //絵文字ピッカーをマウント
-    const emojiPickerDiv = document.getElementById("emojiPickerDiv");
-    if (emojiPickerDiv) {
-      emojiPickerDiv.appendChild(picker);
+    if (elementRef) {
+      elementRef.appendChild(picker);
       applyPickerSize();
 
       //スタイル適用
@@ -143,9 +184,6 @@ export default function EmojiPicker(props: {
         "--background",
         htmlTheme === "light" ? "white" : "black",
       ); //テーマに合わせた背景色
-      picker.style.setProperty("--border-radius", "0.5rem");
-      picker.style.setProperty("max-width", "90vw");
-      picker.style.setProperty("--border-size", "1.5px");
 
       //絵文字クリックしたときのハンドラリンク
       picker.addEventListener("emoji-click", emojiClickHandler);
@@ -164,6 +202,9 @@ export default function EmojiPicker(props: {
     window.removeEventListener("resize", applyPickerSize);
     window.removeEventListener("keydown", shiftDownHandler);
     window.removeEventListener("keyup", shiftUpHandler);
+    if (elementRef && picker.parentElement === elementRef) {
+      getPickerParkingContainer().appendChild(picker);
+    }
   });
 
   return (

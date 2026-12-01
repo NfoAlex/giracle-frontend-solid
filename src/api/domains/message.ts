@@ -206,8 +206,13 @@ export const message = {
 
   whoReacted: (p: { messageId: string; emojiCode: string; cursor?: number }) =>
     FETCH_CLIENT<{ message: "Fetched reactions"; data: string[] }>({
-      url: `/api/message/who-reacted?messageId=${p.messageId}&emojiCode=${p.emojiCode}&cursor=${p.cursor ?? 1}`,
+      url: "/api/message/who-reacted",
       method: "GET",
+      query: {
+        messageId: p.messageId,
+        emojiCode: p.emojiCode,
+        cursor: p.cursor ?? 1,
+      },
       label: "MESSAGE_WHO_REACTED",
     }),
 };

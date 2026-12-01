@@ -36,6 +36,8 @@ export default function Members() {
   const [hasMore, setHasMore] = createSignal(false);
   const [processing, setProcessing] = createSignal(false);
   const [query, setQuery] = createSignal("");
+  // 最後に取得した検索条件。条件が変わった追加読み込みを置換に倒すために保持する
+  const [lastFetchedKey, setLastFetchedKey] = createSignal("");
 
   // URLクエリ（?online=1）でオンラインのみ表示のフィルター状態を保持する
   const [searchParams, setSearchParams] = useSearchParams();
@@ -49,11 +51,19 @@ export default function Members() {
     if (processing()) return;
     setProcessing(true);
 
+    const key = query().trim();
+
+    // 検索条件が変わった追加読み込みは前の条件と混ざるため、先頭からの置換に倒す
+    const append = insert && key === lastFetchedKey();
+
+    // 置換時はカーソルを必ずリセットする
+    if (!append) setCursorUserId(undefined);
+
     try {
       const r = await api.user.list({
         length: PAGE_LENGTH,
-        cursorUserId: cursorUserId(),
-        username: query().trim() || undefined,
+        cursorUserId: append ? cursorUserId() : undefined,
+        username: key || undefined,
       });
 
       // 詳細モーダル表示用にユーザー情報をStoreへ格納
@@ -61,12 +71,17 @@ export default function Members() {
         useStoreUserinfo.updateUserinfo(user);
       }
 
-      setUsers((prev) => (insert ? [...prev, ...r.data] : r.data));
+      setUsers((prev) => {
+        if (!append) return r.data;
+        const seen = new Set(prev.map((u) => u.id));
+        return [...prev, ...r.data.filter((u) => !seen.has(u.id))];
+      });
 
-      // 1ページ分返ってきたら続きがあるとみなす
+      // 1ページ分返ってきたら続きがあるとみなす（追加件数ではなくサーバ側の継続有無で判定）
       setHasMore(r.data.length === PAGE_LENGTH);
       const lastUser = r.data[r.data.length - 1];
       if (lastUser) setCursorUserId(lastUser.id);
+      setLastFetchedKey(key);
     } catch (e) {
       console.error("Members :: fetchUsers :: err ->", e);
     } finally {
@@ -91,10 +106,7 @@ export default function Members() {
         <SidebarTriggerWithDot />
         <p>メンバー一覧</p>
         <Button
-          onClick={() => {
-            setCursorUserId(undefined);
-            fetchUsers();
-          }}
+          onClick={() => fetchUsers()}
           disabled={processing()}
           class="ml-auto"
           size="icon"
@@ -111,20 +123,10 @@ export default function Members() {
             value={query()}
             onInput={(e) => setQuery(e.currentTarget.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                setCursorUserId(undefined);
-                fetchUsers();
-              }
+              if (e.key === "Enter") fetchUsers();
             }}
           />
-          <Button
-            onClick={() => {
-              setCursorUserId(undefined);
-              fetchUsers();
-            }}
-            size="icon"
-            class="shrink-0"
-          >
+          <Button onClick={() => fetchUsers()} size="icon" class="shrink-0">
             <IconSearch />
           </Button>
         </span>

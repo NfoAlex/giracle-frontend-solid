@@ -96,7 +96,8 @@ export default function GiracleTextinput(props: {
   channelId?: string;
   displayMentionAtBottom?: boolean;
   disabledSuggests?: TTriggerKind[];
-  onEnter?: (text: string) => void;
+  /** false を返すと送信中止として本文を保持する */
+  onEnter?: (text: string) => boolean | void;
   /** クリップボードからのファイル添付を親へ渡す(未指定なら無視) */
   onPasteFiles?: (files: File[]) => void;
   /** true を返す間、Enter 送信に Ctrl キーを要求する */
@@ -262,9 +263,8 @@ export default function GiracleTextinput(props: {
       // 空行(空白のみ含む)の Enter は何もしない。改行も入れない
       // canSendEmpty が true ならファイル添付のみの送信を許可する
       if (text.trim() === "" && !props.canSendEmpty?.()) return true;
-      props.onEnter(text);
-      // 送信後のクリア。ChannelTextInput の sendMsg と同じく送信成否に依らず
-      // 無条件に消す(API 失敗時の復元は親の責任とする)
+      // 送信拒否(false)のときは本文を残す(API 失敗時の復元は親の責任とする)
+      if (props.onEnter(text) === false) return true;
       clearDoc(view);
       return true;
     }

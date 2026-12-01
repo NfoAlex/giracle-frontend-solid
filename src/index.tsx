@@ -25,6 +25,17 @@ import {
   storeServerinfo,
 } from "./stores/Serverinfo.store.ts";
 import { ExternalNavigater } from "./utils/ExternalNavigater.ts";
+import { ws } from "./WS/WScontroller.ts";
+
+// SW の push が「WS 接続中のタブがあるか」を問い合わせる。返信は転送された
+// MessagePort に返す必要がある(postMessage だけでは channel に届かない)。
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.addEventListener("message", (ev) => {
+    if ((ev.data as { type?: string } | null)?.type !== "sw:ws-alive") return;
+
+    ev.ports[0]?.postMessage({ alive: ws?.readyState === WebSocket.OPEN });
+  });
+}
 
 const root = document.getElementById("root");
 
