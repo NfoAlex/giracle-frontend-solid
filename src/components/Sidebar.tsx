@@ -34,7 +34,7 @@ export function AppSidebar() {
   const loc = useLocation();
 
   return (
-    <Sidebar class={"h-screen"}>
+    <Sidebar>
       <SidebarHeader>
         <p class="text-xl">{storeServerinfo.name}</p>
       </SidebarHeader>

@@ -51,7 +51,7 @@ export default function Config() {
   );
 
   return (
-    <div class="px-2 pt-2 h-screen flex flex-col">
+    <div class="px-2 pt-2 h-svh flex flex-col">
       {/* ヘッダー */}
       <Card class="w-full py-3 px-5 mb-2 flex md:flex-col flex-row gap-2">
         <div class="flex items-center gap-2">

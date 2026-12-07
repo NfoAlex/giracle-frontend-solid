@@ -60,7 +60,7 @@ export default function Auth() {
   onMount(firstTrigger);
 
   return (
-    <div class="py-5 px-2 max-w-[500px] w-full h-screen mx-auto flex flex-col gap-4 md:justify-center">
+    <div class="py-5 px-2 max-w-[500px] w-full h-svh mx-auto flex flex-col gap-4 md:justify-center">
       <p class="text-2xl">{tempServerinfo().name || "Giracle"}</p>
       <Card class="w-full mx-auto py-4">
         <CardContent class="gap-3 p-6">

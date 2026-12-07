@@ -29,7 +29,7 @@ export default function AuthGuard(props: { children?: JSX.Element }) {
 
   return (
     <Show when={storeAppStatus.loggedIn} fallback={null}>
-      <div class="w-full h-screen">{props.children}</div>
+      <div class="w-full h-svh">{props.children}</div>
     </Show>
   );
 }
