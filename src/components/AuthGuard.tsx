@@ -1,21 +1,15 @@
 import { useNavigate } from "@solidjs/router";
-import { createEffect, type JSX, on, onMount } from "solid-js";
+import { createEffect, type JSX, on, Show } from "solid-js";
 import { storeAppStatus } from "~/stores/AppStatus.store.ts";
 import { useStoreHasNewMessage } from "~/stores/HasNewMessage.store.ts";
 
 export default function AuthGuard(props: { children?: JSX.Element }) {
   const navi = useNavigate();
 
-  const checkAuth = () => {
-    if (!storeAppStatus.loggedIn) navi(`/auth?redirect=${location.pathname}`);
-  };
-
-  onMount(checkAuth);
-
-  //ページの移動監視用
+  //未認証ならログイン画面へ（loggedIn の変化を監視）
   createEffect(() => {
-    //console.log("index :: wrapper : createEffect");
-    checkAuth();
+    if (storeAppStatus.loggedIn) return;
+    navi(`/auth?redirect=${location.pathname}`);
   });
 
   //新着状態監視用
@@ -37,5 +31,9 @@ export default function AuthGuard(props: { children?: JSX.Element }) {
     ),
   );
 
-  return <div class="w-full h-screen">{props.children}</div>;
+  return (
+    <Show when={storeAppStatus.loggedIn} fallback={null}>
+      <div class="w-full h-screen">{props.children}</div>
+    </Show>
+  );
 }
