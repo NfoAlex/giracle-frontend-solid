@@ -1,6 +1,6 @@
 import { produce } from "solid-js/store";
 import { api } from "~/api/index.ts";
-import { storeAppStatus } from "~/stores/AppStatus.store.ts";
+import { storeAppStatus, useStoreAppStatus } from "~/stores/AppStatus.store.ts";
 import { setStoreHistory } from "~/stores/History.store.ts";
 import { useStoreMessageFetchCache } from "~/stores/MessageFetchCache.store.ts";
 import { storeMyUserinfo } from "~/stores/MyUserinfo.store.ts";
@@ -229,7 +229,7 @@ export const initWS = (): void => {
       ) {
         FLAGwsError = true;
         //認証状態を無効化して AuthGuard による /auth へのリダイレクトを促す
-        storeAppStatus.loggedIn = false;
+        useStoreAppStatus.kickAuthSession();
         //予約済みの再接続も止める
         if (reconnectTimer !== undefined) {
           clearTimeout(reconnectTimer);

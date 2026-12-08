@@ -15,11 +15,21 @@ const setTabBadge = (hasNew: boolean) => {
 export default function AuthGuard(props: { children?: JSX.Element }) {
   const navi = useNavigate();
 
-  //未認証ならログイン画面へ（loggedIn の変化を監視）
-  createEffect(() => {
-    if (storeAppStatus.loggedIn) return;
-    navi(`/auth?redirect=${location.pathname}`);
-  });
+  //未認証ならログイン画面へ（loggedIn の変化のみを監視し、kicked の消費で再発火させない）
+  createEffect(
+    on(
+      () => storeAppStatus.loggedIn,
+      (loggedIn) => {
+        if (loggedIn) return;
+        const params = new URLSearchParams({ redirect: location.pathname });
+        if (storeAppStatus.kicked) {
+          params.set("isKicked", "1");
+          storeAppStatus.kicked = false;
+        }
+        navi(`/auth?${params.toString()}`);
+      },
+    ),
+  );
 
   //新着状態監視用
   createEffect(

@@ -1,4 +1,4 @@
-import { useLocation, useNavigate } from "@solidjs/router";
+import { useNavigate, useSearchParams } from "@solidjs/router";
 import { createSignal, onMount, Show } from "solid-js";
 import { api } from "~/api/index.ts";
 import Login from "~/components/Auth/Login.tsx";
@@ -12,12 +12,15 @@ import {
   TabsTrigger,
 } from "~/components/ui/tabs.tsx";
 import { storeServerinfo } from "~/stores/Serverinfo.store.ts";
-import GetCookie from "~/utils/GetCookie.ts";
 import InitLoad from "~/utils/InitLoad.ts";
 
 export default function Auth() {
   const navi = useNavigate();
-  const loc = useLocation();
+  const [searchParams] = useSearchParams<{
+    redirect?: string;
+    isKicked?: string;
+  }>();
+
   //サーバー情報の取得状態管理用変数群
   const [tempServerinfoLoaded, setTempServerinfoLoaded] = createSignal(false);
   const [tempServerinfo, setTempServerinfo] = createSignal(storeServerinfo);
@@ -29,21 +32,28 @@ export default function Auth() {
     setErrorFetchingServerinfo(false);
     setTempServerinfoLoaded(false);
 
-    //Token検証を試みる
-    await api.user
-      .verifyToken()
-      .then((r) => {
-        InitLoad(r.data.userId, true);
-        //もともと行こうとしていた場所を指定
-        if (loc.search.split("?redirect=")[1]) {
-          navi(`${loc.search.split("?redirect=")[1]}`);
-        } else {
-          navi("/app");
-        }
-      })
-      .catch((e) => {
-        console.error("auth :: Cookie認証失敗");
-      });
+    if (searchParams.isKicked !== "1") {
+      //Token検証を試みる
+      await api.user
+        .verifyToken()
+        .then((r) => {
+          InitLoad(r.data.userId, true);
+          //もともと行こうとしていた場所を指定
+          const redirect = searchParams.redirect;
+          if (
+            typeof redirect === "string" &&
+            redirect.startsWith("/") &&
+            !redirect.startsWith("//")
+          ) {
+            navi(redirect);
+          } else {
+            navi("/app");
+          }
+        })
+        .catch((_) => {
+          console.error("auth :: Cookie認証失敗");
+        });
+    }
 
     //サーバー情報を取得(タイムアウトは api.server.config 側が担う)
     try {
