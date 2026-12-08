@@ -66,7 +66,7 @@ export async function FETCH_CLIENT<TResponse>(
 
   if (!res.ok) {
     //認証失効は AuthGuard の監視対象へ集約する
-    if ((res.status === 401 || res.status === 403) && storeAppStatus.loggedIn) {
+    if ((res.status === 401) && storeAppStatus.loggedIn) {
       storeAppStatus.loggedIn = false;
     }
     throw new ApiError(label, res.status, responseBody);
