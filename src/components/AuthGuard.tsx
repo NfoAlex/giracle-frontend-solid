@@ -22,7 +22,12 @@ export default function AuthGuard(props: { children?: JSX.Element }) {
   });
 
   //新着状態監視用
-  createEffect(on(() => useStoreHasNewMessage.HasAnythingNew(), setTabBadge));
+  createEffect(
+    on(
+      () => storeAppStatus.loggedIn && useStoreHasNewMessage.HasAnythingNew(),
+      setTabBadge,
+    ),
+  );
 
   //ログアウト後も未読マークが残らないように戻す
   onCleanup(() => setTabBadge(false));
