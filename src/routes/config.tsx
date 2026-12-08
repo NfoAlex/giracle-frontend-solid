@@ -23,7 +23,6 @@ import {
 } from "~/components/ui/select.tsx";
 import { SidebarMenuButton } from "~/components/ui/sidebar.tsx";
 import SidebarTriggerWithDot from "~/components/unique/SidebarTriggerWithDot.tsx";
-import { storeAppStatus } from "~/stores/AppStatus.store.ts";
 import { storeClientConfig } from "~/stores/ClientConfig.store.ts";
 
 type TConfigTab =
@@ -42,8 +41,6 @@ export default function Config() {
     on(
       () => JSON.stringify(storeClientConfig),
       () => {
-        //もしログインしてなければ停止
-        if (!storeAppStatus.loggedIn) return;
         //保存
         localStorage.setItem("clientConfig", JSON.stringify(storeClientConfig));
       },
