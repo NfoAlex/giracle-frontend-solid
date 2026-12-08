@@ -32,7 +32,13 @@ export default function Auth() {
     setErrorFetchingServerinfo(false);
     setTempServerinfoLoaded(false);
 
-    if (searchParams.isKicked !== "1") {
+    if (searchParams.isKicked === "1") {
+      //キック直後の1回だけ自動検証を止める。以後のリロードは通常経路へ戻す
+      const params = new URLSearchParams();
+      if (searchParams.redirect) params.set("redirect", searchParams.redirect);
+      const query = params.toString();
+      navi(`/auth${query ? `?${query}` : ""}`, { replace: true });
+    } else {
       //Token検証を試みる
       await api.user
         .verifyToken()
