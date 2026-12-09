@@ -1,4 +1,4 @@
-import { useLocation, useNavigate } from "@solidjs/router";
+import { useNavigate, useSearchParams } from "@solidjs/router";
 import { createSignal, onMount, Show } from "solid-js";
 import { api } from "~/api/index.ts";
 import Login from "~/components/Auth/Login.tsx";
@@ -12,12 +12,15 @@ import {
   TabsTrigger,
 } from "~/components/ui/tabs.tsx";
 import { storeServerinfo } from "~/stores/Serverinfo.store.ts";
-import GetCookie from "~/utils/GetCookie.ts";
 import InitLoad from "~/utils/InitLoad.ts";
 
 export default function Auth() {
   const navi = useNavigate();
-  const loc = useLocation();
+  const [searchParams] = useSearchParams<{
+    redirect?: string;
+    isKicked?: string;
+  }>();
+
   //サーバー情報の取得状態管理用変数群
   const [tempServerinfoLoaded, setTempServerinfoLoaded] = createSignal(false);
   const [tempServerinfo, setTempServerinfo] = createSignal(storeServerinfo);
@@ -29,21 +32,34 @@ export default function Auth() {
     setErrorFetchingServerinfo(false);
     setTempServerinfoLoaded(false);
 
-    //Token検証を試みる
-    await api.user
-      .verifyToken()
-      .then((r) => {
-        InitLoad(r.data.userId, true);
-        //もともと行こうとしていた場所を指定
-        if (loc.search.split("?redirect=")[1]) {
-          navi(`${loc.search.split("?redirect=")[1]}`);
-        } else {
-          navi("/app");
-        }
-      })
-      .catch((e) => {
-        console.error("auth :: Cookie認証失敗");
-      });
+    if (searchParams.isKicked === "1") {
+      //キック直後の1回だけ自動検証を止める。以後のリロードは通常経路へ戻す
+      const params = new URLSearchParams();
+      if (searchParams.redirect) params.set("redirect", searchParams.redirect);
+      const query = params.toString();
+      navi(`/auth${query ? `?${query}` : ""}`, { replace: true });
+    } else {
+      //Token検証を試みる
+      await api.user
+        .verifyToken()
+        .then((r) => {
+          InitLoad(r.data.userId, true);
+          //もともと行こうとしていた場所を指定
+          const redirect = searchParams.redirect;
+          if (
+            typeof redirect === "string" &&
+            redirect.startsWith("/") &&
+            !redirect.startsWith("//")
+          ) {
+            navi(redirect);
+          } else {
+            navi("/app");
+          }
+        })
+        .catch((_) => {
+          console.error("auth :: Cookie認証失敗");
+        });
+    }
 
     //サーバー情報を取得(タイムアウトは api.server.config 側が担う)
     try {
@@ -60,7 +76,7 @@ export default function Auth() {
   onMount(firstTrigger);
 
   return (
-    <div class="py-5 px-2 max-w-[500px] w-full h-screen mx-auto flex flex-col gap-4 md:justify-center">
+    <div class="py-5 px-2 max-w-[500px] w-full min-h-svh mx-auto flex flex-col gap-4 md:justify-center">
       <p class="text-2xl">{tempServerinfo().name || "Giracle"}</p>
       <Card class="w-full mx-auto py-4">
         <CardContent class="gap-3 p-6">

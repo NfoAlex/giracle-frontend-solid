@@ -8,7 +8,6 @@ import ChannelTextInputOld from "~/components/Channel/ChannelTextInput.old";
 import ChannelTextInput from "~/components/Channel/ChannelTextInput.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { Card } from "~/components/ui/card.tsx";
-import { storeAppStatus } from "~/stores/AppStatus.store.ts";
 import { storeChannelFetchStatus } from "~/stores/ChannelInfo.store.ts";
 import { storeClientConfig } from "~/stores/ClientConfig.store";
 import { storeMyUserinfo } from "~/stores/MyUserinfo.store.ts";
@@ -63,16 +62,12 @@ export default function Channel() {
   };
 
   return (
-    <div class="w-full h-screen mx-auto p-2 flex flex-col">
+    <div class="w-full h-svh mx-auto p-2 flex flex-col">
       <ChannelHeader />
 
-      {storeAppStatus.loggedIn ? (
-        <Show when={storeChannelFetchStatus[params.channelId] === "AVAILABLE"}>
-          <ChannelContents />
-        </Show>
-      ) : (
-        <p class={"text-center mt-5"}>Loading...</p>
-      )}
+      <Show when={storeChannelFetchStatus[params.channelId] === "AVAILABLE"}>
+        <ChannelContents />
+      </Show>
 
       {
         //メッセージ入力部分と、チャンネル未参加時用のプレビュー表示

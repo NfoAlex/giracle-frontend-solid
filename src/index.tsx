@@ -89,7 +89,12 @@ render(
             <ColorModeProvider storageManager={storageManager}>
               <Toaster />
               <SidebarProvider>
-                <Show when={useLocation().pathname.startsWith("/app")}>
+                <Show
+                  when={
+                    useLocation().pathname.startsWith("/app") &&
+                    storeAppStatus.loggedIn
+                  }
+                >
                   <AppSidebar />
                 </Show>
                 <Suspense>

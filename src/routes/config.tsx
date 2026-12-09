@@ -23,7 +23,6 @@ import {
 } from "~/components/ui/select.tsx";
 import { SidebarMenuButton } from "~/components/ui/sidebar.tsx";
 import SidebarTriggerWithDot from "~/components/unique/SidebarTriggerWithDot.tsx";
-import { storeAppStatus } from "~/stores/AppStatus.store.ts";
 import { storeClientConfig } from "~/stores/ClientConfig.store.ts";
 
 type TConfigTab =
@@ -42,8 +41,6 @@ export default function Config() {
     on(
       () => JSON.stringify(storeClientConfig),
       () => {
-        //もしログインしてなければ停止
-        if (!storeAppStatus.loggedIn) return;
         //保存
         localStorage.setItem("clientConfig", JSON.stringify(storeClientConfig));
       },
@@ -51,7 +48,7 @@ export default function Config() {
   );
 
   return (
-    <div class="px-2 pt-2 h-screen flex flex-col">
+    <div class="px-2 pt-2 h-svh flex flex-col">
       {/* ヘッダー */}
       <Card class="w-full py-3 px-5 mb-2 flex md:flex-col flex-row gap-2">
         <div class="flex items-center gap-2">

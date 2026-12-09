@@ -122,5 +122,6 @@ export default function InitLoad(_userId: string, initWsToo = false) {
   if (initWsToo) initWS();
 
   //ログイン状態をtrueに
+  storeAppStatus.kicked = false;
   storeAppStatus.loggedIn = true;
 }
