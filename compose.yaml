@@ -1,0 +1,28 @@
+services:
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "${VITE_PROD_PORT:-4173}:${VITE_PROD_PORT:-4173}"
+    environment:
+      # バックエンド URL（別コンテナ連携時は例: http://backend:3000）
+      VITE_CORS_ORIGIN: ${VITE_CORS_ORIGIN:-http://host.docker.internal:3000}
+      # 配信ポート（非特権ポート 1024 以上を指定）
+      VITE_PROD_PORT: ${VITE_PROD_PORT:-4173}
+      # アクセス許可ドメイン（独自ドメインやリバースプロキシ経由時に設定）
+      VITE_PROD_DOMAIN: ${VITE_PROD_DOMAIN:-localhost}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - giracle-network
+
+networks:
+  giracle-network:
+    name: giracle-network
+    external: true
