@@ -68,23 +68,23 @@ export default defineConfig({
   server: {
     port: 3333,
     proxy: {
-      "/api": {
-        target: apiURI,
-        rewrite: (path) => path.replace(/^\/api/, ""),
-      },
-      "/ws": {
-        target: apiURI,
-        ws: true,
-      },
-      "/ext/ws": {
-        //Bot用
-        target: apiURI,
-        ws: true,
-      },
-      "/ext": {
-        target: apiURI,
-        rewrite: (path) => path.replace(/^\/api/, ""),
-      },
+      // "/api": {
+      //   target: apiURI,
+      //   rewrite: (path) => path.replace(/^\/api/, ""),
+      // },
+      // "/ws": {
+      //   target: apiURI,
+      //   ws: true,
+      // },
+      // "/ext/ws": {
+      //   //Bot用
+      //   target: apiURI,
+      //   ws: true,
+      // },
+      // "/ext": {
+      //   target: apiURI,
+      //   rewrite: (path) => path.replace(/^\/api/, ""),
+      // },
     },
   },
   preview: {
