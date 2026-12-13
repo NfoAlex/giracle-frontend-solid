@@ -1,0 +1,44 @@
+# Git / CI
+.git
+.gitignore
+.github
+
+# Dependencies & Build outputs
+node_modules
+.pnpm-store
+dist
+dev-dist
+
+# Local env files (do not bake into image)
+.env
+.env.*
+
+# Dev / Mock / Docs
+mock
+*.md
+WATCHDOG.yml
+
+# Docker files
+Dockerfile
+.dockerignore
+compose.yaml
+compose.yml
+docker-compose*.yml
+
+# Editor / AI agent directories
+.vscode
+.idea
+.agents
+.claude
+.commandcode
+.cursor
+.copilot
+.codeium
+.continue
+.gemini
+.aider
+
+# Logs / OS junk
+*.log
+.DS_Store
+Thumbs.db
