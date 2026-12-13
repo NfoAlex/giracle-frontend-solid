@@ -49,7 +49,7 @@ let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
 let missedPongCount = 0;
 
 // バックエンド仕様値
-const WS_ENDPOINT = "/ws";
+const WS_ENDPOINT = "/api/ws";
 const WS_AUTH_ERROR_SIGNAL = "ERROR";
 const WS_TOKEN_INVALID = "token not valid";
 const PING_MSG = "ping";
