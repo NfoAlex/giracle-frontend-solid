@@ -67,29 +67,27 @@ export default defineConfig({
   },
   server: {
     port: 3333,
-    proxy: {
-      // "/api": {
-      //   target: apiURI,
-      //   rewrite: (path) => path.replace(/^\/api/, ""),
-      // },
-      // "/ws": {
-      //   target: apiURI,
-      //   ws: true,
-      // },
-      // "/ext/ws": {
-      //   //Bot用
-      //   target: apiURI,
-      //   ws: true,
-      // },
-      // "/ext": {
-      //   target: apiURI,
-      //   rewrite: (path) => path.replace(/^\/api/, ""),
-      // },
+    proxy: { //開発環境でのみ動作
+      "/api": {
+        target: apiURI,
+        rewrite: (path) => path.replace(/^\/api/, ""),
+        ws: true,
+      },
+      "/ext/ws": {
+        //Bot用
+        target: apiURI,
+        ws: true,
+      },
+      "/ext": {
+        target: apiURI,
+        rewrite: (path) => path.replace(/^\/api/, ""),
+      },
     },
   },
   preview: {
     port: prodPort,
     allowedHosts: prodDomain,
+    proxy: {} //本番ではProxyを無効化
   },
   resolve: {
     alias: {
