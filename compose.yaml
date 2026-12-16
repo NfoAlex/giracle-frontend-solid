@@ -4,7 +4,7 @@ services:
       context: .
       dockerfile: Dockerfile
     ports:
-      - "${VITE_PROD_PORT:-4173}:${VITE_PROD_PORT:-4173}"
+      - "127.0.0.1:${VITE_PROD_PORT:-4173}:${VITE_PROD_PORT:-4173}"
     environment:
       # バックエンド URL（別コンテナ連携時は例: http://backend:3000）
       VITE_CORS_ORIGIN: ${VITE_CORS_ORIGIN:-http://host.docker.internal:3000}
@@ -19,6 +19,24 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    networks:
+      - giracle-network
+
+  nginx:
+    image: nginx:1-alpine
+    restart: unless-stopped
+    depends_on:
+      frontend:
+        condition: service_healthy
+    environment:
+      # resolv.conf の nameserver を NGINX_LOCAL_RESOLVERS としてテンプレートへ埋め込む(entrypoint の機構)
+      NGINX_ENTRYPOINT_LOCAL_RESOLVERS: "1"
+      # テンプレートの ${FRONTEND_PORT} に展開される。frontend の配信ポートと一致させる
+      FRONTEND_PORT: ${VITE_PROD_PORT:-4173}
+    ports:
+      - "${NGINX_PORT:-80}:80"
+    volumes:
+      - ./nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
     networks:
       - giracle-network
 
