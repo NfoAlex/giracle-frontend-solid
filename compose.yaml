@@ -26,7 +26,8 @@ services:
     image: nginx:1-alpine
     restart: unless-stopped
     depends_on:
-      - frontend
+      frontend:
+        condition: service_healthy
     environment:
       # resolv.conf の nameserver を NGINX_LOCAL_RESOLVERS としてテンプレートへ埋め込む(entrypoint の機構)
       NGINX_ENTRYPOINT_LOCAL_RESOLVERS: "1"
