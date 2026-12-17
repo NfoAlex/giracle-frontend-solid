@@ -43,21 +43,11 @@ npx biome check --write .         # lint + format 自動修正
 - Solid 固有ルールは Biome の `solid` ドメイン由来の2つのみ有効化済み（`correctness/noSolidDestructuredProps`、`performance/useSolidForComponent`。どちらも recommended 外なので個別指定）。Biome は Solid のリアクティビティ（`solid/reactivity` 相当）を検査しない。
 - 注意: 既存違反はエラー47 / 警告37（計84診断）。src 内の lint 違反は13件、残りの大半は `mock/` 配下の format 違反（CRLF 起因）。「違反0件」を合格基準にするな。**変更前後で件数・内容を比較**する。
 
-## 環境変数
-
-`.env.sample` コピーして `.env` 作成。
-
-- `VITE_CORS_ORIGIN` — バックエンド URL（プロキシ先）
-- `VITE_PROD_PORT` — `serve-host` 時ポート
-- `VITE_PROD_DOMAIN` — プレビュー時許可ドメイン
-
-`__VERSION__` はビルド時 `package.json` の `version` 埋込グローバル定数。
-
 ## ディレクトリ構造と役割
 
 - [src/index.tsx](src/index.tsx) — エントリポイント。全ルート定義、テーマ（Kobalte ColorMode）、サイドバー、初期サーバー情報取得。
 - [src/api/](src/api/) — REST API ラッパー。共通 fetch 関数＋ドメイン別チェーン API 統一。
-  - [src/api/FETCH_CLIENT.ts](src/api/FETCH_CLIENT.ts) — 全エンドポイント共通 fetch 関数。JSON body / FormData body / クエリパラメータを吸収（パスパラメータ機能は無く、ドメイン側がテンプレートリテラルで URL に埋め込む）。エラーハンドリング（`!res.ok` → `throw new Error(await res.text())`、ネットワークエラー → `{ cause }` 付き Error）もここに集約。
+  - [src/api/FETCH_CLIENT.ts](src/api/FETCH_CLIENT.ts) — 全エンドポイント共通 fetch 関数。JSON body / FormData body / クエリパラメータ・`credentials` オプションを吸収（パスパラメータ機能は無く、ドメイン側がテンプレートリテラルで URL に埋め込む）。`AbortSignal.timeout` で 15 秒のタイムアウト上限あり。エラーハンドリングもここに集約: `!res.ok` → `ApiError`（`label` / `status` / `body` プロパティ、message は body または `` `${label} :: HTTP ${status}` ``）を throw。401 かつログイン中は `useStoreAppStatus.kickAuthSession()` で認証失効を集約。204 / 空 200 は `undefined` を返す。ネットワークエラー → `` new Error(`${label} :: fetch failed`, { cause }) ``。
   - [src/api/domains/](src/api/domains/) — `bot.ts` / `channel.ts` / `message.ts` / `notification.ts` / `role.ts` / `server.ts` / `user.ts` にドメイン別エンドポイント定義。各メソッドは `FETCH_CLIENT` に型・URL・body 当てはめるだけの薄い関数、引数はオブジェクト1個統一（例: `{ channelId: string }`）。メソッド名 camelCase（`delete`, `list`, `getHistory` 等）。例外: `server.config` のみ 3.5 秒 AbortController タイムアウトのため生 `fetch` を独自実装（[src/api/domains/server.ts](src/api/domains/server.ts)）。
   - [src/api/index.ts](src/api/index.ts) — `export const api = { bot, channel, message, notification, role, server, user } as const`。呼び出し側 `await api.channel.delete({ channelId })` のようチェーン形式アクセス。
   - **新規エンドポイント追加時**: 該当 `domains/*.ts` 開き既存メソッドと同形式（`FETCH_CLIENT<戻り値型>({ url, method, body?, query?, label })`）でメソッド追加。URL・HTTPメソッド・body キー名はバックエンド実装から正確転記（ファイル名・メソッド名からの推測禁止）。FormData 送信時 `Content-Type` ヘッダ設定しない（`FETCH_CLIENT` が `body instanceof FormData` で自動判定）。
@@ -72,10 +62,10 @@ npx biome check --write .         # lint + format 自動修正
   - `ui/` — solid-ui 生成プリミティブ（手書き改変最小限）
   - `unique/` — プロジェクト固有汎用部品
   - `Channel/` — チャット画面本体（メッセージ表示・入力・ヘッダー・管理）
-  - `ManageServer/` — サーバー管理画面（ロール・Bot・招待・絵文字・ログ）、`Config/` — ユーザー設定、`Profile/` — プロフィール編集、`Inbox/` — Inbox 表示、`ChannelBrowser/` — チャンネル作成・削除、`Auth/` — ログイン・登録、`Sidebar/` — サイドバー部品
+  - `ManageServer/` — サーバー管理画面（ロール・Bot・招待・絵文字・ログ・コミュニティ設定 `manage-community.tsx`）、`Config/` — ユーザー設定、`Profile/` — プロフィール編集、`Inbox/` — Inbox 表示、`ChannelBrowser/` — チャンネル作成・削除、`Auth/` — ログイン・登録、`Sidebar/` — サイドバー部品
   - トップレベル: `Sidebar.tsx`（サイドバー本体）、`AuthGuard.tsx`（`/app` 配下の認証ガード）
 - [src/types/](src/types/) — 共有型定義。`IMessage` / `IUser` / `IChannel` / `IRole` / `IServer` のように `I` 接頭辞インターフェース。
-- [src/utils/](src/utils/) — 補助関数。`Notify.ts`（ブラウザ通知）、`PushSubscription.ts`（Web プッシュ購読登録）、`InitLoad.ts`（ログイン後初期データ取得）、`FethchHistory.ts`（履歴取得。ファイル名の綴りは実コード準拠）、`FormatMessageContent.ts`、`GetCurrentChannelId.ts`、`UpdateReadTimeOnRemoteAndStore.util.ts`、`GetCookie.ts`（現状未使用）、`ExternalNavigater.ts`（コンポーネント外から router の navigate 呼ぶ仕組み）等。
+- [src/utils/](src/utils/) — 補助関数。`Notify.ts`（ブラウザ通知）、`PushSubscription.ts`（Web プッシュ購読登録）、`InitLoad.ts`（ログイン後初期データ取得）、`FethchHistory.ts`（履歴取得。ファイル名の綴りは実コード準拠）、`FormatMessageContent.ts`、`GetCurrentChannelId.ts`、`UpdateReadTimeOnRemoteAndStore.util.ts`、`GetCookie.ts`（現状未使用）、`ExternalNavigater.ts`（コンポーネント外から router の navigate 呼ぶ仕組み）、`ConvertSizeToHumanSize.ts`（バイト数を見やすい単位に整形）等。
 - [src/sw.ts](src/sw.ts) — Service Worker。プッシュ受信時、Giracle タブ既に開いていれば WS 経由通知に任せ SW 側では通知しない（二重通知防止）。
 
 ## 認証・通信の要点
@@ -100,14 +90,6 @@ npx biome check --write .         # lint + format 自動修正
 - `add - ` 新規作成・追加 / `fix - ` 修正 / `change -` 変更・更新 / `remove -` 削除 / `docs - ` ドキュメント
 
 例: `add - プッシュ通知の実装`、`fix - ポップアップ修正`
-
-## 変更時の確認手順
-
-1. `npx tsc --noEmit --skipLibCheck` で**自分の変更が新規型エラー増やしていない**こと確認（テスト無しのため型チェックが最重要安全網。既存エラー 6 件あり 0 件は基準不可。「コマンド」節注意参照）。
-   `npx biome check .` で lint/format 違反も確認（`--write` で自動修正可。既存 84 診断あり件数比較で判断）。
-2. UI 変更はバックエンド起動した上で `pnpm dev` → `http://localhost:3333` で動作確認。
-3. PWA / Service Worker 関連変更は `dev-dist/` 生成（gitignore 済み）。SW 挙動はブラウザ DevTools → Application で確認。
-4. ビルド通るか `pnpm build` で確認。
 
 ## 落とし穴
 
