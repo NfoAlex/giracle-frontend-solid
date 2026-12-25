@@ -394,17 +394,6 @@ export const routes: MockRoute[] = [
           otherCount: number;
         }
       >();
-      for (let i = 0; i < 7; i++) {
-        const dateStr = toJstDateString(
-          new Date(weekStart.getTime() + i * DAY_MS),
-        );
-        buckets.set(dateStr, {
-          date: dateStr,
-          successCount: 0,
-          errorCount: 0,
-          otherCount: 0,
-        });
-      }
 
       for (const log of ctx.store.requestLogs) {
         const ms = Date.parse(log.createdAt);
@@ -413,8 +402,16 @@ export const routes: MockRoute[] = [
         if (type === "success" && log.status !== 200) continue;
         if (type === "error" && log.status < 500) continue;
         const dateStr = toJstDateString(new Date(ms));
-        const bucket = buckets.get(dateStr);
-        if (bucket === undefined) continue;
+        let bucket = buckets.get(dateStr);
+        if (bucket === undefined) {
+          bucket = {
+            date: dateStr,
+            successCount: 0,
+            errorCount: 0,
+            otherCount: 0,
+          };
+          buckets.set(dateStr, bucket);
+        }
         if (log.status === 200) bucket.successCount++;
         else if (log.status >= 500) bucket.errorCount++;
         else bucket.otherCount++;
@@ -433,7 +430,9 @@ export const routes: MockRoute[] = [
         : undefined;
 
       json(ctx.res, "Fetched request log counts by day", {
-        group: [...buckets.values()],
+        group: [...buckets.values()].sort((a, b) =>
+          a.date.localeCompare(b.date),
+        ),
         firstDayLog,
       });
     },
