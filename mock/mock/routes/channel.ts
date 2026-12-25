@@ -238,7 +238,6 @@ export const routes: MockRoute[] = [
         ChannelViewableRole: [],
       };
       ctx.store.channels.push(channel);
-      ctx.store.joins.push({ userId: ctx.userId, channelId: channel.id });
       json(ctx.res, "Channel created", { channelId: channel.id });
     },
   },
