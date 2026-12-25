@@ -70,7 +70,6 @@ mock/
   `channel::UpdateChannel` / `channel::Deleted` / `role::Created` / `role::Updated` /
   `role::Deleted` / `server::ConfigUpdate` / `server::CustomEmojiUploaded` /
   `server::CustomEmojiDeleted` / `user::ProfileUpdate` / `user::Deleted` 等）。
-- `role::Deleted` の WS ペイロードはフロント `src/WS/Role/RoleDeleted.ts` との互換のため `{ roleId }` を維持している。
 - `GET /api/server/config` はフロント型互換のため `defaultJoinChannel` を含み、初期値は `BotEnabled: true`。
 - WS はクライアントの `ping` に `{ signal: "pong", data: "pong" }` を返す。無効 token / BAN / 削除済みには
   `{"signal":"ERROR","data":"token not valid"}`、期限切れには `{"signal":"ERROR","data":"token is expired"}` を送って切断する。

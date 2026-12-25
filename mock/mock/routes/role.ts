@@ -222,8 +222,7 @@ export const routes: MockRoute[] = [
           (v) => v.roleId !== roleId,
         );
       }
-      // フロント RoleDeleted.ts が { roleId } を期待するためオブジェクト形式を維持
-      ctx.hub.broadcast("role::Deleted", { roleId });
+      ctx.hub.broadcast("role::Deleted", roleId);
       json(ctx.res, "Role deleted", roleId);
     },
   },
