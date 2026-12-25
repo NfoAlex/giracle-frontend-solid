@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import type { IChannel } from "../../src/types/Channel.ts";
 import type {
   ICustomEmoji,
@@ -5,11 +6,33 @@ import type {
   IMessage,
   IMessageFileAttached,
   IMessageUrlPreview,
-  IReaciton,
 } from "../../src/types/Message.ts";
 import type { IRole } from "../../src/types/Role.ts";
-import type { IUser } from "../../src/types/User.ts";
-import type { IMockPin, IMockSeed } from "./store.ts";
+import type {
+  IMockBot,
+  IMockInvite,
+  IMockMedia,
+  IMockPin,
+  IMockReaction,
+  IMockRequestLog,
+  IMockSeed,
+  IMockUser,
+} from "./store.ts";
+
+const PNG_1X1 = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+const DUMMY_PDF = Buffer.from(
+  "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n",
+  "utf8",
+);
+
+const ALICE_BANNER_SVG = Buffer.from(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="128"><rect width="512" height="128" fill="#5865f2"/><text x="256" y="76" font-size="36" text-anchor="middle" fill="white">Alice Banner</text></svg>`,
+  "utf8",
+);
 
 const U = {
   alice: "00000000-0000-4000-8000-000000000001",
@@ -18,6 +41,8 @@ const U = {
   dave: "00000000-0000-4000-8000-000000000004",
   eve: "00000000-0000-4000-8000-000000000005",
   frank: "00000000-0000-4000-8000-000000000006",
+  botHelper: "00000000-0000-4000-8000-000000000101",
+  botPending: "00000000-0000-4000-8000-000000000102",
 };
 
 const C = {
@@ -222,12 +247,28 @@ export function createSeed(): IMockSeed {
     manageEmoji: false,
   };
 
-  const users: IUser[] = [
+  const seedCreatedAt = (offsetDays: number) =>
+    new Date(hostCreatedAt.getTime() + offsetDays * 86_400_000).toISOString();
+
+  const users: IMockUser[] = [
+    {
+      id: "SYSTEM",
+      name: "SYSTEM",
+      isBanned: false,
+      isBot: false,
+      isDeleted: false,
+      createdAt: seedCreatedAt(0),
+      selfIntroduction: "システムユーザー",
+      ChannelJoin: [],
+      RoleLink: [],
+    },
     {
       id: U.alice,
       name: "alice",
       isBanned: false,
       isBot: false,
+      isDeleted: false,
+      createdAt: seedCreatedAt(1),
       selfIntroduction:
         "Giracle の管理人です。フロントエンドとデザインを担当しています。よろしくお願いします。",
       ChannelJoin: [],
@@ -238,6 +279,8 @@ export function createSeed(): IMockSeed {
       name: "bob",
       isBanned: false,
       isBot: false,
+      isDeleted: false,
+      createdAt: seedCreatedAt(2),
       selfIntroduction:
         "バックエンドを書いています。Elysia と TypeScript が好きです。",
       ChannelJoin: [],
@@ -248,6 +291,8 @@ export function createSeed(): IMockSeed {
       name: "carol",
       isBanned: false,
       isBot: false,
+      isDeleted: false,
+      createdAt: seedCreatedAt(3),
       selfIntroduction:
         "テストとドキュメントを担当しています。小さな改善をコツコツ進めます。",
       ChannelJoin: [],
@@ -258,6 +303,8 @@ export function createSeed(): IMockSeed {
       name: "dave",
       isBanned: false,
       isBot: false,
+      isDeleted: false,
+      createdAt: seedCreatedAt(4),
       selfIntroduction:
         "インフラと CI の面倒を見ています。たまに料理の話もします。",
       ChannelJoin: [],
@@ -268,6 +315,8 @@ export function createSeed(): IMockSeed {
       name: "eve",
       isBanned: false,
       isBot: false,
+      isDeleted: false,
+      createdAt: seedCreatedAt(5),
       selfIntroduction:
         "デザインとアクセシビリティに関心があります。気軽に話しかけてください。",
       ChannelJoin: [],
@@ -278,10 +327,34 @@ export function createSeed(): IMockSeed {
       name: "frank",
       isBanned: false,
       isBot: false,
+      isDeleted: false,
+      createdAt: seedCreatedAt(6),
       selfIntroduction:
         "最近参加しました。まずは雰囲気に慣れたいと思っています。",
       ChannelJoin: [],
       RoleLink: [{ roleId: "MEMBER" }],
+    },
+    {
+      id: U.botHelper,
+      name: "HelperBot",
+      isBanned: false,
+      isBot: true,
+      isDeleted: false,
+      createdAt: seedCreatedAt(7),
+      selfIntroduction: "動作確認用の承認済みサンプル Bot です。",
+      ChannelJoin: [],
+      RoleLink: [{ roleId: "BOT" }],
+    },
+    {
+      id: U.botPending,
+      name: "PendingBot",
+      isBanned: false,
+      isBot: true,
+      isDeleted: false,
+      createdAt: seedCreatedAt(8),
+      selfIntroduction: "動作確認用の未承認サンプル Bot です。",
+      ChannelJoin: [],
+      RoleLink: [{ roleId: "BOT" }],
     },
   ];
 
@@ -730,15 +803,16 @@ export function createSeed(): IMockSeed {
     msgIdx: number,
     userId: string,
     emojiCode: string,
-  ): IReaciton => ({
+  ): IMockReaction => ({
     id: `${(0x40000000 + i).toString(16)}-0000-4000-8000-000000000000`,
     userId,
     channelId: channels[chIdx].id,
     messageId: built[chIdx].messages[msgIdx].id,
     emojiCode,
+    reactedAt: new Date(dayBase(chIdx + 1) + i * 60_000).toISOString(),
   });
 
-  const reactions: IReaciton[] = [
+  const reactions: IMockReaction[] = [
     reaction(1, 0, 2, U.alice, "👍"),
     reaction(2, 0, 2, U.bob, "👍"),
     reaction(3, 0, 2, U.carol, "👍"),
@@ -795,8 +869,17 @@ export function createSeed(): IMockSeed {
   ];
 
   const files: Record<string, IMessageFileAttached> = {};
+  const attachedFileBlobs = new Map<string, IMockMedia>();
   for (const b of built) {
-    for (const file of b.files) files[file.id] = file;
+    for (const file of b.files) {
+      files[file.id] = file;
+      attachedFileBlobs.set(
+        file.id,
+        file.type.startsWith("image/")
+          ? { buffer: PNG_1X1, contentType: file.type }
+          : { buffer: DUMMY_PDF, contentType: file.type },
+      );
+    }
   }
 
   const messages: IMessage[] = built.flatMap((b) => b.messages);
@@ -811,6 +894,87 @@ export function createSeed(): IMockSeed {
       pinnedBy: U.alice,
       createdAt: m.createdAt,
     }));
+
+  const bots: IMockBot[] = [
+    {
+      id: "60000001-0000-4000-8000-000000000001",
+      remoteUserId: U.botHelper,
+      createdBy: U.alice,
+      tokenCode: "mock-bot-token-helper-approved",
+      isApproved: true,
+      createdAt: seedCreatedAt(7),
+    },
+    {
+      id: "60000002-0000-4000-8000-000000000002",
+      remoteUserId: U.botPending,
+      createdBy: U.bob,
+      tokenCode: "mock-bot-token-pending-review",
+      isApproved: false,
+      createdAt: seedCreatedAt(8),
+    },
+  ];
+
+  const invites: IMockInvite[] = [
+    {
+      id: 1,
+      inviteCode: "WELCOME2025",
+      isActive: true,
+      createdUserId: U.alice,
+      usedCount: 1,
+      maxUsage: 5,
+      createdAt: seedCreatedAt(10),
+    },
+    {
+      id: 2,
+      inviteCode: "UNLIMITED",
+      isActive: true,
+      createdUserId: U.alice,
+      usedCount: 0,
+      maxUsage: -1,
+      createdAt: seedCreatedAt(11),
+    },
+  ];
+
+  // 直近7日分の JST リクエストログをシード（200 / 4xx / 5xx 混在）
+  const requestLogs: IMockRequestLog[] = [];
+  const todayJst = new Date().toLocaleDateString("sv-SE", {
+    timeZone: "Asia/Tokyo",
+  });
+  const todayMidnightJst = new Date(`${todayJst}T00:00:00+09:00`).getTime();
+  const samplePaths = [
+    "/channel/list",
+    "/message/send",
+    "/user/verify-token",
+    "/server/config",
+    "/channel/get-history/10000000-0000-4000-8000-000000000001",
+    "/role/list",
+  ];
+  const sampleStatuses = [200, 200, 200, 200, 404, 500];
+  let logSeq = 1;
+  for (let dayOffset = 6; dayOffset >= 0; dayOffset--) {
+    const dayMs = todayMidnightJst - dayOffset * 86_400_000;
+    const count = dayOffset === 0 ? 8 : 5 + (dayOffset % 2);
+    for (let i = 0; i < count; i++) {
+      const statusCode =
+        sampleStatuses[(dayOffset + i) % sampleStatuses.length];
+      const path = samplePaths[(dayOffset * 2 + i) % samplePaths.length];
+      const actor = i % 3 === 0 ? U.alice : i % 3 === 1 ? U.bob : null;
+      requestLogs.push({
+        id: `log-${String(logSeq++).padStart(6, "0")}`,
+        userId: actor,
+        method: path === "/message/send" ? "POST" : "GET",
+        path,
+        status: statusCode,
+        createdAt: new Date(
+          dayMs + (9 + i) * 3_600_000 + i * 60_000,
+        ).toISOString(),
+      });
+    }
+  }
+
+  const userBanners = new Map<string, IMockMedia>([
+    [U.alice, { buffer: ALICE_BANNER_SVG, contentType: "image/svg+xml" }],
+  ]);
 
   return {
     users,
@@ -832,6 +996,12 @@ export function createSeed(): IMockSeed {
     customEmojis,
     files,
     pins,
+    bots,
+    invites,
+    requestLogs,
+    defaultJoinChannelIds: [C.general],
+    userBanners,
+    attachedFileBlobs,
     config: {
       isFirstUser: false,
       name: "Giracle Mock",
@@ -841,8 +1011,7 @@ export function createSeed(): IMockSeed {
       RegisterAnnounceChannelId: C.announce,
       MessageMaxLength: 2000,
       MessageMaxFileSize: 10485760,
-      defaultJoinChannel: [channels[0]],
-      BotEnabled: false,
+      BotEnabled: true,
     },
   };
 }

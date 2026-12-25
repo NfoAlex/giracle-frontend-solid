@@ -1,87 +1,84 @@
-import type { IRole } from "../../../src/types/Role.ts";
-import type { IUser } from "../../../src/types/User.ts";
 import {
+  binary,
+  clearTokenCookie,
   json,
-  type MockCtx,
+  jsonError,
   type MockRoute,
+  makeSvg,
+  NAME_MAX_LENGTH,
   obj,
   parseMultipart,
   setTokenCookie,
   text,
 } from "../http.ts";
-import { isJoined, publicUser, userById, uuid } from "../store.ts";
+import {
+  canViewChannel,
+  getUserRoleLevel,
+  type IMockSession,
+  type IMockUser,
+  isJoined,
+  publicUser,
+  SYSTEM_USER_ID,
+  sendSystemMessage,
+  userById,
+  uuid,
+} from "../store.ts";
 
-const escapeXml = (value: string) => {
-  const table: Record<string, string> = {
-    "<": "&lt;",
-    ">": "&gt;",
-    "&": "&amp;",
-    '"': "&quot;",
+const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/gif", "image/jpeg"]);
+const MAX_MEDIA_SIZE = 10 * 1024 * 1024;
+const SESSION_TTL_MS = 15 * 24 * 60 * 60 * 1000;
+
+const holdsHostRole = (userId: string) =>
+  userById(userId)?.RoleLink.some((l) => l.roleId === "HOST") ?? false;
+
+const createSession = (userId: string): IMockSession => {
+  const now = Date.now();
+  return {
+    token: uuid().replace(/-/g, "") + uuid().replace(/-/g, ""),
+    id: 0,
+    name: "web",
+    userId,
+    createdAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + SESSION_TTL_MS).toISOString(),
   };
-  return value.replace(/[<>&"]/g, (c) => table[c] ?? c);
-};
-
-const sendSvg = (
-  ctx: MockCtx,
-  width: number,
-  height: number,
-  label: string,
-) => {
-  ctx.res.statusCode = 200;
-  ctx.res.setHeader("Content-Type", "image/svg+xml");
-  ctx.res.end(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="#5865f2"/><text x="${width / 2}" y="${height * 0.65}" font-size="${Math.min(width, height) * 0.45}" text-anchor="middle" fill="white">${escapeXml(label)}</text></svg>`,
-  );
-};
-
-const notificationOf = (ctx: MockCtx) => {
-  const current = ctx.store.notifications[ctx.userId];
-  if (current !== undefined) return current;
-  const created = {
-    userId: ctx.userId,
-    enabled: true,
-    mode: "all" as const,
-  };
-  ctx.store.notifications[ctx.userId] = created;
-  return created;
 };
 
 export const routes: MockRoute[] = [
   {
-    method: "GET",
-    pattern: /^\/api\/server\/config$/,
-    handler: (ctx) => {
-      json(ctx.res, "Fetched server config", ctx.store.config);
-    },
-  },
-  {
-    method: "GET",
-    pattern: /^\/api\/user\/verify-token$/,
-    handler: (ctx) => {
-      json(ctx.res, "Token is valid", { userId: ctx.userId });
-    },
-  },
-  {
     method: "POST",
     pattern: /^\/api\/user\/sign-in$/,
+    public: true,
     handler: (ctx) => {
       const b = obj(ctx.body);
-      const user = ctx.store.users.find((u) => u.name === b.username);
-      if (user === undefined || ctx.store.passwords[user.id] !== b.password) {
-        text(ctx.res, 400, "Invalid credentials");
+      const username = typeof b.username === "string" ? b.username : "";
+      const password = typeof b.password === "string" ? b.password : "";
+      if (username.length < 1 || password.length < 4) {
+        jsonError(ctx.res, 400, "Auth info is incorrect");
+        return;
+      }
+      const user = ctx.store.users.find((u) => u.name === username);
+      if (user === undefined) {
+        jsonError(ctx.res, 400, "Auth info is incorrect");
+        return;
+      }
+      if (user.isDeleted) {
+        jsonError(ctx.res, 401, "User is deleted");
         return;
       }
       if (user.isBanned) {
-        text(ctx.res, 403, "User is banned");
+        jsonError(ctx.res, 401, "User is banned");
         return;
       }
-      const session = {
-        token: uuid(),
-        id: ctx.store.nextSessionId++,
-        name: "web",
-        userId: user.id,
-        createdAt: new Date().toISOString(),
-      };
+      if (user.isBot) {
+        jsonError(ctx.res, 401, "You cannot login as bot user");
+        return;
+      }
+      if (ctx.store.passwords[user.id] !== password) {
+        jsonError(ctx.res, 400, "Auth info is incorrect");
+        return;
+      }
+      const session = createSession(user.id);
+      session.id = ctx.store.nextSessionId++;
       ctx.store.sessions.push(session);
       setTokenCookie(ctx.res, session.token);
       json(ctx.res, `Signed in as ${user.name}`, { userId: user.id });
@@ -90,68 +87,110 @@ export const routes: MockRoute[] = [
   {
     method: "PUT",
     pattern: /^\/api\/user\/sign-up$/,
+    public: true,
     handler: (ctx) => {
       const b = obj(ctx.body);
       const name = typeof b.username === "string" ? b.username : "";
       const password = typeof b.password === "string" ? b.password : "";
-      if (name === "" || password === "") {
-        text(ctx.res, 400, "Username and password are required");
+      const inviteCode =
+        typeof b.inviteCode === "string" && b.inviteCode !== ""
+          ? b.inviteCode
+          : undefined;
+
+      if (name.length < 1 || name.length > NAME_MAX_LENGTH) {
+        jsonError(ctx.res, 400, "Invalid username");
         return;
       }
+      if (password.length < 4) {
+        jsonError(ctx.res, 400, "Password must be at least 4 characters");
+        return;
+      }
+
+      const isFirstUser =
+        ctx.store.users.filter((u) => u.id !== SYSTEM_USER_ID).length === 0;
+      const needsInvite = !isFirstUser && ctx.store.config.RegisterInviteOnly;
+
+      if (!ctx.store.config.RegisterAvailable && !isFirstUser) {
+        jsonError(ctx.res, 400, "User registration is disabled");
+        return;
+      }
+
+      const invite = needsInvite
+        ? ctx.store.invites.find((inv) => inv.inviteCode === inviteCode)
+        : undefined;
+      if (needsInvite) {
+        if (inviteCode === undefined || invite === undefined) {
+          jsonError(ctx.res, 400, "Invite code is invalid");
+          return;
+        }
+      }
+
       if (ctx.store.users.some((u) => u.name === name)) {
-        text(ctx.res, 400, "Username already taken");
+        jsonError(ctx.res, 400, "User already exists");
         return;
       }
-      const joinChannel = ctx.store.config.defaultJoinChannel[0];
-      const user: IUser = {
+
+      if (invite !== undefined) {
+        if (invite.maxUsage !== -1 && invite.usedCount >= invite.maxUsage) {
+          jsonError(ctx.res, 400, "Invite code reached maximum limit");
+          return;
+        }
+        invite.usedCount++;
+      }
+
+      const user: IMockUser = {
         id: uuid(),
         name,
         isBanned: false,
         isBot: false,
-        selfIntroduction: "",
+        isDeleted: false,
+        createdAt: new Date().toISOString(),
+        selfIntroduction: `こんにちは、${name}です。`,
         ChannelJoin: [],
-        RoleLink: [{ roleId: "MEMBER" }],
+        RoleLink: [{ roleId: isFirstUser ? "HOST" : "MEMBER" }],
       };
       ctx.store.users.push(user);
       ctx.store.passwords[user.id] = password;
-      if (joinChannel !== undefined) {
-        ctx.store.joins.push({ userId: user.id, channelId: joinChannel.id });
+
+      for (const channelId of ctx.store.defaultJoinChannelIds) {
+        if (ctx.store.channels.some((c) => c.id === channelId)) {
+          ctx.store.joins.push({ userId: user.id, channelId });
+        }
       }
+
+      const announceChannelId = ctx.store.config.RegisterAnnounceChannelId;
+      const targetChannelId =
+        announceChannelId !== "" &&
+        ctx.store.channels.some((c) => c.id === announceChannelId)
+          ? announceChannelId
+          : ctx.store.channels[0]?.id;
+      if (targetChannelId !== undefined) {
+        sendSystemMessage(targetChannelId, user.id, "WELCOME");
+      }
+
       json(ctx.res, "User created");
     },
   },
   {
-    method: "GET",
-    pattern: /^\/api\/user\/list$/,
+    method: "POST",
+    pattern: /^\/api\/user\/sign-out$/,
     handler: (ctx) => {
-      const q = ctx.url.searchParams;
-      const length = Number(q.get("length") ?? 100) || 100;
-      const username = q.get("username");
-      const joinedChannel = q.get("joinedChannel");
-      const cursorUserId = q.get("cursorUserId");
-      let users = ctx.store.users;
-      if (username) users = users.filter((u) => u.name.includes(username));
-      if (joinedChannel) {
-        users = users.filter((u) => isJoined(u.id, joinedChannel));
+      if (ctx.token === "") {
+        text(ctx.res, 400, "No token provided");
+        return;
       }
-      if (cursorUserId) {
-        // カーソル以降を返す。不明なら先頭から（安全側）
-        const idx = users.findIndex((u) => u.id === cursorUserId);
-        if (idx !== -1) users = users.slice(idx + 1);
-      }
-      json(ctx.res, "", users.slice(0, length).map(publicUser));
+      ctx.store.sessions = ctx.store.sessions.filter(
+        (s) => s.token !== ctx.token,
+      );
+      clearTokenCookie(ctx.res);
+      json(ctx.res, "Signed out");
     },
   },
   {
     method: "GET",
-    pattern: /^\/api\/user\/info\/([^/]+)$/,
+    pattern: /^\/api\/user\/verify-token$/,
     handler: (ctx) => {
-      const user = userById(ctx.params[0]);
-      if (user === undefined) {
-        text(ctx.res, 404, "User not found");
-        return;
-      }
-      json(ctx.res, "User info", publicUser(user));
+      json(ctx.res, "Token is valid", { userId: ctx.userId });
     },
   },
   {
@@ -163,56 +202,177 @@ export const routes: MockRoute[] = [
   },
   {
     method: "GET",
-    pattern: /^\/api\/user\/session$/,
+    pattern: /^\/api\/user\/list$/,
     handler: (ctx) => {
-      const sessions = ctx.store.sessions
-        .filter((s) => s.userId === ctx.userId)
-        .map((s) => ({
-          id: s.id,
-          name: s.name,
-          userId: s.userId,
-          thisIsYou: true,
-          createdAt: s.createdAt,
-        }));
-      json(ctx.res, "Fetched your sessions", sessions);
+      const q = ctx.url.searchParams;
+      const rawLength = Number(q.get("length") ?? 30);
+      const length =
+        Number.isFinite(rawLength) && rawLength >= 1
+          ? Math.min(50, Math.floor(rawLength))
+          : 30;
+      const username = q.get("username");
+      const joinedChannel = q.get("joinedChannel");
+      const cursorUserId = q.get("cursorUserId");
+
+      if (joinedChannel !== null && joinedChannel !== "") {
+        const channel = ctx.store.channels.find((c) => c.id === joinedChannel);
+        if (channel === undefined || !canViewChannel(ctx.userId, channel)) {
+          text(
+            ctx.res,
+            403,
+            "You can't search this channel due to visibility restrictions",
+          );
+          return;
+        }
+      }
+
+      if (cursorUserId === SYSTEM_USER_ID) {
+        text(ctx.res, 404, "Cursor user not found");
+        return;
+      }
+
+      let users = ctx.store.users.filter(
+        (u) => u.id !== SYSTEM_USER_ID && !u.isDeleted,
+      );
+
+      if (cursorUserId !== null && cursorUserId !== "") {
+        const cursorIdx = users.findIndex((u) => u.id === cursorUserId);
+        if (cursorIdx === -1) {
+          text(ctx.res, 404, "Cursor user not found");
+          return;
+        }
+        users = users.slice(cursorIdx + 1);
+      }
+
+      if (username !== null && username !== "") {
+        const prefix = username.toLowerCase();
+        users = users.filter((u) => u.name.toLowerCase().startsWith(prefix));
+      }
+      if (joinedChannel !== null && joinedChannel !== "") {
+        users = users.filter((u) => isJoined(u.id, joinedChannel));
+      }
+
+      json(
+        ctx.res,
+        "User list",
+        users.slice(0, length).map((u) => publicUser(u, ctx.userId)),
+      );
     },
   },
   {
-    method: "DELETE",
-    pattern: /^\/api\/user\/session$/,
+    method: "GET",
+    pattern: /^\/api\/user\/info\/([^/]+)$/,
     handler: (ctx) => {
-      const sessionId = Number(obj(ctx.body).sessionId);
-      const index = ctx.store.sessions.findIndex(
-        (s) => s.id === sessionId && s.userId === ctx.userId,
-      );
-      if (index === -1) {
-        text(ctx.res, 404, "Session not found");
+      const user = userById(ctx.params[0]);
+      if (user === undefined) {
+        text(ctx.res, 404, "User not found");
         return;
       }
-      ctx.store.sessions.splice(index, 1);
-      json(ctx.res, "Session removed", { sessionId });
+      json(ctx.res, "User info", publicUser(user, ctx.userId));
+    },
+  },
+  {
+    method: "GET",
+    // ログイン直後は id が空のままアイコンを要求されるため空 id も受ける
+    pattern: /^\/api\/user\/icon\/([^/]*)$/,
+    handler: (ctx) => {
+      const targetId = ctx.params[0];
+      const stored = ctx.store.userIcons.get(targetId);
+      if (stored !== undefined) {
+        binary(ctx.res, 200, stored.buffer, stored.contentType, {
+          "Cache-Control": "public, max-age=86400, immutable",
+        });
+        return;
+      }
+      const initial = userById(targetId)?.name.slice(0, 1) ?? "?";
+      binary(ctx.res, 200, makeSvg(128, 128, initial), "image/svg+xml");
+    },
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/user\/banner\/([^/]*)$/,
+    handler: (ctx) => {
+      const targetId = ctx.params[0];
+      const stored = ctx.store.userBanners.get(targetId);
+      if (stored === undefined) {
+        text(ctx.res, 404, "User banner not found");
+        return;
+      }
+      binary(ctx.res, 200, stored.buffer, stored.contentType, {
+        "Cache-Control": "public, max-age=86400, immutable",
+      });
     },
   },
   {
     method: "POST",
-    pattern: /^\/api\/user\/change-session-name$/,
+    pattern: /^\/api\/user\/change-icon$/,
     handler: (ctx) => {
-      const b = obj(ctx.body);
-      const session = ctx.store.sessions.find(
-        (s) => s.id === Number(b.sessionId) && s.userId === ctx.userId,
-      );
-      if (session === undefined) {
-        text(ctx.res, 404, "Session not found");
+      const part = parseMultipart(ctx.rawBody).find((p) => p.name === "icon");
+      if (part === undefined) {
+        text(ctx.res, 400, "File type is invalid");
         return;
       }
-      if (typeof b.name === "string") session.name = b.name;
-      json(ctx.res, "Session name updated", {
-        id: session.id,
-        name: session.name,
-        userId: session.userId,
-        thisIsYou: true,
-        createdAt: session.createdAt,
+      if (part.data.length > MAX_MEDIA_SIZE) {
+        text(ctx.res, 400, "File size is too large");
+        return;
+      }
+      if (!ALLOWED_IMAGE_TYPES.has(part.contentType)) {
+        text(ctx.res, 400, "File type is invalid");
+        return;
+      }
+      ctx.store.userIcons.set(ctx.userId, {
+        buffer: part.data,
+        contentType: part.contentType,
       });
+      json(ctx.res, "Icon changed");
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/user\/change-banner$/,
+    handler: (ctx) => {
+      const part = parseMultipart(ctx.rawBody).find((p) => p.name === "banner");
+      if (part === undefined) {
+        text(ctx.res, 400, "File type is invalid");
+        return;
+      }
+      if (part.data.length > MAX_MEDIA_SIZE) {
+        text(ctx.res, 400, "File size is too large");
+        return;
+      }
+      if (!ALLOWED_IMAGE_TYPES.has(part.contentType)) {
+        text(ctx.res, 400, "File type is invalid");
+        return;
+      }
+      ctx.store.userBanners.set(ctx.userId, {
+        buffer: part.data,
+        contentType: part.contentType,
+      });
+      json(ctx.res, "Banner changed");
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/user\/change-password$/,
+    handler: (ctx) => {
+      const b = obj(ctx.body);
+      const currentPassword =
+        typeof b.currentPassword === "string" ? b.currentPassword : "";
+      const newPassword =
+        typeof b.newPassword === "string" ? b.newPassword : "";
+      if (currentPassword.length < 4 || newPassword.length < 4) {
+        text(ctx.res, 400, "Password must be at least 4 characters");
+        return;
+      }
+      if (ctx.store.passwords[ctx.userId] !== currentPassword) {
+        jsonError(ctx.res, 401, "Current password is incorrect");
+        return;
+      }
+      ctx.store.passwords[ctx.userId] = newPassword;
+      ctx.store.sessions = ctx.store.sessions.filter(
+        (s) => s.userId !== ctx.userId || s.token === ctx.token,
+      );
+      json(ctx.res, "Password changed");
     },
   },
   {
@@ -225,436 +385,252 @@ export const routes: MockRoute[] = [
         return;
       }
       const b = obj(ctx.body);
-      if (typeof b.name === "string") user.name = b.name;
+      if (typeof b.name === "string") {
+        if (b.name.length < 1 || b.name.length > NAME_MAX_LENGTH) {
+          text(ctx.res, 400, "Invalid name");
+          return;
+        }
+        const dup = ctx.store.users.find(
+          (u) => u.name === b.name && u.id !== user.id,
+        );
+        if (dup !== undefined) {
+          text(ctx.res, 400, "User already exists");
+          return;
+        }
+        user.name = b.name;
+      }
       if (typeof b.selfIntroduction === "string") {
+        if (b.selfIntroduction.length > 128) {
+          text(ctx.res, 400, "Self introduction is too long");
+          return;
+        }
         user.selfIntroduction = b.selfIntroduction;
       }
-      const updated = publicUser(user);
+      const updated = {
+        id: user.id,
+        name: user.name,
+        selfIntroduction: user.selfIntroduction,
+        isBanned: user.isBanned,
+        isBot: user.isBot,
+        ChannelJoin: publicUser(user, ctx.userId).ChannelJoin,
+        RoleLink: user.RoleLink,
+      };
       ctx.hub.broadcast("user::ProfileUpdate", updated);
       json(ctx.res, "Profile updated", updated);
     },
   },
   {
+    method: "GET",
+    pattern: /^\/api\/user\/session$/,
+    handler: (ctx) => {
+      const rawCursor = Number(ctx.url.searchParams.get("cursor") ?? 1);
+      const cursor =
+        Number.isInteger(rawCursor) && rawCursor >= 1 ? rawCursor : 1;
+      const offset = (cursor - 1) * 30;
+      const sessions = ctx.store.sessions
+        .filter((s) => s.userId === ctx.userId)
+        .slice(offset, offset + 30)
+        .map((s) => ({
+          id: s.id,
+          name: s.name,
+          userId: s.userId,
+          thisIsYou: s.token === ctx.token,
+          createdAt: s.createdAt,
+          expiresAt: s.expiresAt,
+        }));
+      json(ctx.res, "Fetched your sessions", sessions);
+    },
+  },
+  {
     method: "POST",
-    pattern: /^\/api\/user\/change-password$/,
+    pattern: /^\/api\/user\/change-session-name$/,
     handler: (ctx) => {
       const b = obj(ctx.body);
-      if (ctx.store.passwords[ctx.userId] !== b.currentPassword) {
-        text(ctx.res, 400, "Current password is incorrect");
+      const name = typeof b.name === "string" ? b.name : "";
+      if (name.length < 1 || name.length > NAME_MAX_LENGTH) {
+        text(ctx.res, 400, "Invalid session name");
         return;
       }
-      if (typeof b.newPassword !== "string" || b.newPassword === "") {
-        text(ctx.res, 400, "New password is required");
+      const session = ctx.store.sessions.find(
+        (s) => s.id === Number(b.sessionId) && s.userId === ctx.userId,
+      );
+      if (session === undefined) {
+        text(ctx.res, 404, "Session not found");
         return;
       }
-      ctx.store.passwords[ctx.userId] = b.newPassword;
-      json(ctx.res, "Password changed");
+      session.name = name;
+      json(ctx.res, "Session name updated", {
+        id: session.id,
+        name: session.name,
+        userId: session.userId,
+        thisIsYou: session.token === ctx.token,
+        createdAt: session.createdAt,
+        expiresAt: session.expiresAt,
+      });
     },
   },
   {
-    method: "POST",
-    pattern: /^\/api\/user\/change-icon$/,
+    method: "DELETE",
+    pattern: /^\/api\/user\/session$/,
     handler: (ctx) => {
-      json(ctx.res, "Icon changed");
-    },
-  },
-  {
-    method: "POST",
-    pattern: /^\/api\/user\/change-banner$/,
-    handler: (ctx) => {
-      json(ctx.res, "Icon changed");
+      const sessionId = Number(obj(ctx.body).sessionId);
+      const target = ctx.store.sessions.find(
+        (s) => s.id === sessionId && s.userId === ctx.userId,
+      );
+      if (target === undefined) {
+        text(ctx.res, 404, "Session not found");
+        return;
+      }
+      if (target.token === ctx.token) {
+        text(ctx.res, 400, "You cannot delete your active session");
+        return;
+      }
+      ctx.store.sessions = ctx.store.sessions.filter((s) => s !== target);
+      json(ctx.res, "Session removed", { sessionId });
     },
   },
   {
     method: "POST",
     pattern: /^\/api\/user\/ban$/,
+    roleTerm: "manageUser",
     handler: (ctx) => {
       const userId = String(obj(ctx.body).userId ?? "");
+      if (holdsHostRole(userId)) {
+        text(ctx.res, 400, "You can't ban HOST");
+        return;
+      }
+      if (userId === ctx.userId) {
+        text(ctx.res, 400, "You can't ban yourself");
+        return;
+      }
       const user = userById(userId);
       if (user === undefined) {
         text(ctx.res, 404, "User not found");
         return;
       }
+      if (getUserRoleLevel(ctx.userId) <= getUserRoleLevel(userId)) {
+        text(ctx.res, 400, "You can't ban higher role level user");
+        return;
+      }
       user.isBanned = true;
+      ctx.store.sessions = ctx.store.sessions.filter(
+        (s) => s.userId !== userId,
+      );
+      ctx.hub.disconnectUser(userId);
+      for (const bot of ctx.store.bots.filter((b) => b.createdBy === userId)) {
+        ctx.hub.disconnectUser(bot.remoteUserId);
+      }
+      ctx.hub.broadcast("user::ProfileUpdate", publicUser(user, ctx.userId));
       json(ctx.res, "User banned", userId);
     },
   },
   {
     method: "POST",
     pattern: /^\/api\/user\/unban$/,
+    roleTerm: "manageUser",
     handler: (ctx) => {
       const userId = String(obj(ctx.body).userId ?? "");
+      if (userId === ctx.userId) {
+        text(ctx.res, 400, "You can't unban yourself");
+        return;
+      }
       const user = userById(userId);
       if (user === undefined) {
         text(ctx.res, 404, "User not found");
         return;
       }
+      if (getUserRoleLevel(ctx.userId) < getUserRoleLevel(userId)) {
+        text(ctx.res, 400, "You can't unban higher role level user");
+        return;
+      }
       user.isBanned = false;
+      ctx.hub.broadcast("user::ProfileUpdate", publicUser(user, ctx.userId));
       json(ctx.res, "User unbanned", userId);
     },
   },
   {
-    method: "GET",
-    // ログイン直後は id が空のままアイコンを要求されるため空 id も受ける
-    pattern: /^\/api\/user\/(icon|banner)\/([^/]*)$/,
-    handler: (ctx) => {
-      const initial = userById(ctx.params[1])?.name.slice(0, 1) ?? "?";
-      if (ctx.params[0] === "banner") {
-        sendSvg(ctx, 512, 128, initial);
-      } else {
-        sendSvg(ctx, 128, 128, initial);
-      }
-    },
-  },
-  {
-    method: "GET",
-    pattern: /^\/api\/role\/list$/,
-    handler: (ctx) => {
-      json(ctx.res, "Role list", ctx.store.roles);
-    },
-  },
-  {
-    method: "GET",
-    pattern: /^\/api\/role\/([^/]+)$/,
-    handler: (ctx) => {
-      const role = ctx.store.roles.find((r) => r.id === ctx.params[0]);
-      if (role === undefined) {
-        text(ctx.res, 404, "Role not found");
-        return;
-      }
-      json(ctx.res, "Role info", role);
-    },
-  },
-  {
-    method: "PUT",
-    pattern: /^\/api\/role\/create$/,
-    handler: (ctx) => {
-      const b = obj(ctx.body);
-      const role: IRole = {
-        id: uuid(),
-        name: typeof b.roleName === "string" ? b.roleName : "new role",
-        createdAt: new Date(),
-        createdUserId: ctx.userId,
-        color: "#99aab5",
-        manageServer: false,
-        manageChannel: false,
-        manageRole: false,
-        manageUser: false,
-        manageEmoji: false,
-      };
-      ctx.store.roles.push(role);
-      json(ctx.res, "Role created", role);
-    },
-  },
-  {
-    method: "DELETE",
-    pattern: /^\/api\/role\/delete$/,
-    handler: (ctx) => {
-      const roleId = String(obj(ctx.body).roleId ?? "");
-      const index = ctx.store.roles.findIndex((r) => r.id === roleId);
-      if (index === -1) {
-        text(ctx.res, 404, "Role not found");
-        return;
-      }
-      ctx.store.roles.splice(index, 1);
-      for (const user of ctx.store.users) {
-        user.RoleLink = user.RoleLink.filter((link) => link.roleId !== roleId);
-      }
-      ctx.hub.broadcast("role::Deleted", { roleId });
-      json(ctx.res, "Role deleted", roleId);
-    },
-  },
-  {
     method: "POST",
-    pattern: /^\/api\/role\/link$/,
+    pattern: /^\/api\/user\/reset-password$/,
+    roleTerm: "manageServer",
     handler: (ctx) => {
-      const b = obj(ctx.body);
-      const userId = String(b.userId ?? "");
-      const roleId = String(b.roleId ?? "");
-      const user = userById(userId);
-      if (user === undefined) {
+      const targetUserId = String(obj(ctx.body).targetUserId ?? "");
+      if (holdsHostRole(targetUserId)) {
+        text(ctx.res, 400, "You can't reset HOST password");
+        return;
+      }
+      const targetUser = userById(targetUserId);
+      if (targetUser === undefined) {
         text(ctx.res, 404, "User not found");
         return;
       }
-      if (!user.RoleLink.some((link) => link.roleId === roleId)) {
-        user.RoleLink.push({ roleId });
+      if (getUserRoleLevel(ctx.userId) <= getUserRoleLevel(targetUserId)) {
+        text(ctx.res, 400, "You can't reset higher role level user");
+        return;
       }
-      ctx.hub.broadcast("role::Linked", { userId, roleId });
-      json(ctx.res, "Role linked");
+      const newPassword = uuid().replace(/-/g, "");
+      ctx.store.passwords[targetUserId] = newPassword;
+      ctx.store.sessions = ctx.store.sessions.filter(
+        (s) => s.userId !== targetUserId,
+      );
+      json(ctx.res, "Password resetted", { newPassword });
     },
   },
   {
-    method: "POST",
-    pattern: /^\/api\/role\/unlink$/,
+    method: "DELETE",
+    pattern: /^\/api\/user$/,
+    roleTerm: "manageUser",
     handler: (ctx) => {
-      const b = obj(ctx.body);
-      const userId = String(b.userId ?? "");
-      const roleId = String(b.roleId ?? "");
-      const user = userById(userId);
-      if (user === undefined) {
+      const userId = String(obj(ctx.body).userId ?? "");
+      if (userId === SYSTEM_USER_ID || holdsHostRole(userId)) {
+        text(ctx.res, 400, "You can't delete SYSTEM or HOST");
+        return;
+      }
+      if (userId === ctx.userId) {
+        text(ctx.res, 400, "You can't delete yourself");
+        return;
+      }
+      const targetUser = userById(userId);
+      if (targetUser === undefined) {
         text(ctx.res, 404, "User not found");
         return;
       }
-      user.RoleLink = user.RoleLink.filter((link) => link.roleId !== roleId);
-      ctx.hub.broadcast("role::Unlinked", { userId, roleId });
-      json(ctx.res, "Role unlinked");
-    },
-  },
-  {
-    method: "POST",
-    pattern: /^\/api\/role\/update$/,
-    handler: (ctx) => {
-      const b = obj(ctx.body);
-      const role = ctx.store.roles.find((r) => r.id === b.roleId);
-      if (role === undefined) {
-        text(ctx.res, 404, "Role not found");
+      if (targetUser.isDeleted) {
+        text(ctx.res, 400, "User already deleted");
         return;
       }
-      const roleData = obj(b.roleData);
-      Object.assign(role, roleData, { id: role.id });
-      ctx.hub.broadcast("role::Updated", role);
-      json(ctx.res, "Role updated", role);
-    },
-  },
-  {
-    method: "GET",
-    pattern: /^\/api\/server\/custom-emoji$/,
-    handler: (ctx) => {
-      json(ctx.res, "Fetched custom emoji", ctx.store.customEmojis);
-    },
-  },
-  {
-    method: "PUT",
-    pattern: /^\/api\/server\/custom-emoji\/upload$/,
-    handler: (ctx) => {
-      const parts = parseMultipart(ctx.rawBody);
-      const codePart = parts.find((p) => p.name === "emojiCode");
-      const code = codePart?.data.toString("utf8").trim() ?? "";
-      const emoji = {
-        id: uuid(),
-        code: code !== "" ? code : `emoji${ctx.store.customEmojis.length + 1}`,
-        uploadedUserId: ctx.userId,
-      };
-      ctx.store.customEmojis.push(emoji);
-      ctx.hub.broadcast("server::CustomEmojiUploaded", emoji);
-      json(ctx.res, "Emoji uploaded", ctx.store.customEmojis);
-    },
-  },
-  {
-    method: "DELETE",
-    pattern: /^\/api\/server\/custom-emoji\/delete$/,
-    handler: (ctx) => {
-      const code = String(obj(ctx.body).emojiCode ?? "");
-      const index = ctx.store.customEmojis.findIndex((e) => e.code === code);
-      if (index === -1) {
-        text(ctx.res, 404, "Emoji not found");
+      if (getUserRoleLevel(ctx.userId) <= getUserRoleLevel(userId)) {
+        text(ctx.res, 400, "You can't delete higher role level user");
         return;
       }
-      const [emoji] = ctx.store.customEmojis.splice(index, 1);
-      ctx.hub.broadcast("server::CustomEmojiDeleted", emoji);
-      json(ctx.res, "Emoji deleted", ctx.store.customEmojis);
-    },
-  },
-  {
-    method: "GET",
-    pattern: /^\/api\/server\/custom-emoji\/([^/]+)$/,
-    handler: (ctx) => {
-      sendSvg(ctx, 64, 64, ctx.params[0].slice(0, 1));
-    },
-  },
-  {
-    method: "POST",
-    pattern: /^\/api\/server\/change-config$/,
-    handler: (ctx) => {
-      Object.assign(ctx.store.config, obj(ctx.body));
-      json(ctx.res, "Server config updated", ctx.store.config);
-    },
-  },
-  {
-    method: "POST",
-    pattern: /^\/api\/server\/change-info$/,
-    handler: (ctx) => {
-      const b = obj(ctx.body);
-      if (typeof b.name === "string") ctx.store.config.name = b.name;
-      if (typeof b.introduction === "string") {
-        ctx.store.config.introduction = b.introduction;
+
+      targetUser.isDeleted = true;
+      ctx.store.sessions = ctx.store.sessions.filter(
+        (s) => s.userId !== userId,
+      );
+      ctx.store.inbox = ctx.store.inbox.filter((i) => i.userId !== userId);
+      ctx.store.notificationDevices = ctx.store.notificationDevices.filter(
+        (d) => d.userId !== userId,
+      );
+      ctx.store.bots = ctx.store.bots.filter((b) => b.remoteUserId !== userId);
+
+      const ownedBots = ctx.store.bots.filter((b) => b.createdBy === userId);
+      ctx.store.bots = ctx.store.bots.filter((b) => b.createdBy !== userId);
+      for (const bot of ownedBots) {
+        const botUser = userById(bot.remoteUserId);
+        if (botUser?.isBot) {
+          botUser.RoleLink = botUser.RoleLink.filter((l) => l.roleId !== "BOT");
+          botUser.isDeleted = true;
+        }
+        ctx.hub.disconnectUser(bot.remoteUserId);
+        ctx.store.userIcons.delete(bot.remoteUserId);
+        ctx.store.userBanners.delete(bot.remoteUserId);
       }
-      json(ctx.res, "Server info updated", ctx.store.config);
-    },
-  },
-  {
-    method: "GET",
-    pattern: /^\/api\/server\/get-invite$/,
-    handler: (ctx) => {
-      json(ctx.res, "Fetched invites", []);
-    },
-  },
-  {
-    method: "PUT",
-    pattern: /^\/api\/server\/create-invite$/,
-    handler: (ctx) => {
-      const b = obj(ctx.body);
-      json(ctx.res, "Server invite created", {
-        inviteCode: String(b.inviteCode ?? ""),
-        id: 1,
-        isActive: true,
-        createdUserId: ctx.userId,
-        usedCount: 0,
-        maxUsage: typeof b.maxUsage === "number" ? b.maxUsage : 0,
-      });
-    },
-  },
-  {
-    method: "DELETE",
-    pattern: /^\/api\/server\/delete-invite$/,
-    handler: (ctx) => {
-      json(ctx.res, "Server invite deleted", {
-        inviteId: obj(ctx.body).inviteId,
-      });
-    },
-  },
-  {
-    method: "GET",
-    pattern: /^\/api\/server\/log$/,
-    handler: (ctx) => {
-      json(ctx.res, "Fetched logs", []);
-    },
-  },
-  {
-    method: "GET",
-    pattern: /^\/api\/server\/log-group$/,
-    handler: (ctx) => {
-      const date =
-        ctx.url.searchParams.get("cursorLogDate") ??
-        new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
-      json(ctx.res, "Fetched log group", {
-        group: [{ date, successCount: 0, errorCount: 0, otherCount: 0 }],
-        firstDayLog: [],
-      });
-    },
-  },
-  {
-    method: "GET",
-    pattern: /^\/api\/(?:server\/)?bot\/(?:list|all)$/,
-    handler: (ctx) => {
-      json(ctx.res, "Bot list fetched", []);
-    },
-  },
-  {
-    method: "POST",
-    pattern: /^\/api\/(?:server\/)?bot\/set-approve$/,
-    handler: (ctx) => {
-      json(ctx.res, "Bot updated");
-    },
-  },
-  {
-    method: "GET",
-    pattern: /^\/api\/(?:server\/)?bot\/([^/]+)$/,
-    handler: (ctx) => {
-      text(ctx.res, 404, "Bot not found");
-    },
-  },
-  {
-    method: "PUT",
-    pattern: /^\/api\/(?:server\/)?bot$/,
-    handler: (ctx) => {
-      json(ctx.res, "Bot created");
-    },
-  },
-  {
-    method: "POST",
-    pattern: /^\/api\/(?:server\/)?bot$/,
-    handler: (ctx) => {
-      json(ctx.res, "Bot user updated");
-    },
-  },
-  {
-    method: "DELETE",
-    pattern: /^\/api\/(?:server\/)?bot$/,
-    handler: (ctx) => {
-      json(ctx.res, "Bot deleted");
-    },
-  },
-  {
-    method: "GET",
-    pattern: /^\/api\/notification\/config$/,
-    handler: (ctx) => {
-      json(ctx.res, "Fetched notification config", notificationOf(ctx));
-    },
-  },
-  {
-    method: "POST",
-    pattern: /^\/api\/notification\/config$/,
-    handler: (ctx) => {
-      const b = obj(ctx.body);
-      const config = notificationOf(ctx);
-      if (typeof b.enabled === "boolean") config.enabled = b.enabled;
-      if (b.mode === "off" || b.mode === "mention" || b.mode === "all") {
-        config.mode = b.mode;
-      }
-      json(ctx.res, "Updated notification config", config);
-    },
-  },
-  {
-    method: "GET",
-    pattern: /^\/api\/notification\/muted-channels$/,
-    handler: (ctx) => {
-      json(
-        ctx.res,
-        "Fetched muted channels",
-        ctx.store.muted
-          .filter((m) => m.userId === ctx.userId)
-          .map((m) => ({ channelId: m.channelId, mutedAt: m.mutedAt })),
-      );
-    },
-  },
-  {
-    method: "POST",
-    pattern: /^\/api\/notification\/mute-channel$/,
-    handler: (ctx) => {
-      const channelId = String(obj(ctx.body).channelId ?? "");
-      const existing = ctx.store.muted.find(
-        (m) => m.userId === ctx.userId && m.channelId === channelId,
-      );
-      const entry = existing ?? {
-        userId: ctx.userId,
-        channelId,
-        mutedAt: new Date().toISOString(),
-      };
-      if (existing === undefined) ctx.store.muted.push(entry);
-      json(ctx.res, "Channel muted", entry);
-    },
-  },
-  {
-    method: "POST",
-    pattern: /^\/api\/notification\/unmute-channel$/,
-    handler: (ctx) => {
-      const channelId = String(obj(ctx.body).channelId ?? "");
-      ctx.store.muted = ctx.store.muted.filter(
-        (m) => !(m.userId === ctx.userId && m.channelId === channelId),
-      );
-      json(ctx.res, "Channel unmuted", { channelId });
-    },
-  },
-  {
-    method: "GET",
-    pattern: /^\/api\/notification\/vapid-public-key$/,
-    handler: (ctx) => {
-      json(ctx.res, "Fetched VAPID public key", { publicKey: "" });
-    },
-  },
-  {
-    method: "POST",
-    pattern: /^\/api\/notification\/device\/register$/,
-    handler: (ctx) => {
-      json(ctx.res, "Device registered", { id: 1 });
-    },
-  },
-  {
-    method: "POST",
-    pattern: /^\/api\/notification\/device\/unregister$/,
-    handler: (ctx) => {
-      json(ctx.res, "Device unregistered", { token: null });
+
+      ctx.hub.disconnectUser(userId);
+      ctx.store.userIcons.delete(userId);
+      ctx.store.userBanners.delete(userId);
+      ctx.hub.broadcast("user::Deleted", { userId });
+      json(ctx.res, "User deleted", userId);
     },
   },
 ];

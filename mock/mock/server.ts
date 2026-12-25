@@ -5,20 +5,31 @@ import type {
 } from "node:http";
 import type { Plugin } from "vite";
 import { cookieToken, type MockCtx, type MockRoute, text } from "./http.ts";
+import { routes as botRoutes } from "./routes/bot.ts";
 import { routes as channelRoutes } from "./routes/channel.ts";
 import { routes as messageRoutes } from "./routes/message.ts";
+import { routes as notificationRoutes } from "./routes/notification.ts";
+import { routes as roleRoutes } from "./routes/role.ts";
+import { routes as serverRoutes } from "./routes/server.ts";
 import { routes as userRoutes } from "./routes/user.ts";
-import { hub, store } from "./store.ts";
+import {
+  hasRoleTerm,
+  hub,
+  recordRequestLog,
+  store,
+  userById,
+} from "./store.ts";
 import { attachMockWs } from "./ws.ts";
 
-const ROUTES: MockRoute[] = [...userRoutes, ...channelRoutes, ...messageRoutes];
-
-// 認証不要なパス
-const PUBLIC_PATHS = new Set([
-  "/api/user/sign-in",
-  "/api/user/sign-up",
-  "/api/server/config",
-]);
+const ROUTES: MockRoute[] = [
+  ...userRoutes,
+  ...roleRoutes,
+  ...channelRoutes,
+  ...messageRoutes,
+  ...serverRoutes,
+  ...botRoutes,
+  ...notificationRoutes,
+];
 
 const readBody = async (
   req: IncomingMessage,
@@ -43,6 +54,19 @@ const readBody = async (
 
 const handle = async (req: IncomingMessage, res: ServerResponse, url: URL) => {
   const method = req.method ?? "GET";
+  let actorUserId: string | null = null;
+
+  res.on("finish", () => {
+    if (method === "OPTIONS" || res.statusCode === 429) return;
+    recordRequestLog({
+      userId: actorUserId,
+      method,
+      path: url.pathname.replace(/^\/api/, "") || "/",
+      status: res.statusCode,
+      createdAt: new Date().toISOString(),
+    });
+  });
+
   const { body, rawBody } = await readBody(req);
 
   const matched = ROUTES.map((route) => {
@@ -56,15 +80,42 @@ const handle = async (req: IncomingMessage, res: ServerResponse, url: URL) => {
     return;
   }
 
-  const token = cookieToken(req.headers.cookie);
-  const session = token
-    ? store.sessions.find((s) => s.token === token)
-    : undefined;
-  const userId = session?.userId ?? "";
+  const token = cookieToken(req.headers.cookie) ?? "";
+  const session =
+    token !== "" ? store.sessions.find((s) => s.token === token) : undefined;
 
-  if (!PUBLIC_PATHS.has(url.pathname) && session === undefined) {
-    text(res, 401, "Unauthorized");
-    return;
+  let userId = "";
+  if (!matched.route.public) {
+    if (session === undefined) {
+      text(res, 401, "Invalid token");
+      return;
+    }
+    if (new Date(session.expiresAt).valueOf() <= Date.now()) {
+      store.sessions = store.sessions.filter((s) => s.token !== session.token);
+      text(res, 401, "Invalid token");
+      return;
+    }
+    const user = userById(session.userId);
+    if (user === undefined || user.isDeleted) {
+      text(res, 401, "Invalid token");
+      return;
+    }
+    if (user.isBanned) {
+      text(res, 401, "User is banned");
+      return;
+    }
+    userId = user.id;
+    actorUserId = user.id;
+
+    if (
+      matched.route.roleTerm !== undefined &&
+      !hasRoleTerm(userId, matched.route.roleTerm)
+    ) {
+      text(res, 401, "Role level not enough");
+      return;
+    }
+  } else if (session !== undefined) {
+    actorUserId = session.userId;
   }
 
   const ctx: MockCtx = {
@@ -74,6 +125,7 @@ const handle = async (req: IncomingMessage, res: ServerResponse, url: URL) => {
     rawBody,
     params: matched.params,
     userId,
+    token: session?.token ?? "",
     store,
     hub,
   };

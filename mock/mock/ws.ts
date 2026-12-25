@@ -1,7 +1,7 @@
 import type { Server as HttpServer } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import { cookieToken } from "./http.ts";
-import { hub, type IMockStore } from "./store.ts";
+import { hub, type IMockStore, userById } from "./store.ts";
 
 export function attachMockWs(httpServer: HttpServer, store: IMockStore) {
   const wss = new WebSocketServer({ noServer: true });
@@ -31,10 +31,22 @@ export function attachMockWs(httpServer: HttpServer, store: IMockStore) {
     }
   };
 
+  hub.disconnectUser = (userId) => {
+    for (const [ws, id] of [...clients.entries()]) {
+      if (id !== userId) continue;
+      sendPayload(ws, "ERROR", "token not valid");
+      ws.close();
+      clients.delete(ws);
+    }
+    if (store.online.delete(userId)) {
+      hub.broadcast("user::Disconnected", userId);
+    }
+  };
+
   httpServer.on("upgrade", (req, socket, head) => {
     const { pathname } = new URL(req.url ?? "/", "http://localhost");
-    // Vite の HMR など他 upgrade は素通し（サーバ側で別途処理される）
-    if (pathname !== "/ws") return;
+    // Vite の HMR など他 upgrade は素通し。フロントは /api/ws へ接続する（/ws も互換維持）
+    if (pathname !== "/api/ws" && pathname !== "/ws") return;
 
     wss.handleUpgrade(req, socket, head, (ws) => {
       const token = cookieToken(req.headers.cookie);
@@ -47,7 +59,21 @@ export function attachMockWs(httpServer: HttpServer, store: IMockStore) {
         return;
       }
 
-      const userId = session.userId;
+      if (new Date(session.expiresAt).valueOf() <= Date.now()) {
+        store.sessions = store.sessions.filter((s) => s.token !== token);
+        sendPayload(ws, "ERROR", "token is expired");
+        ws.close();
+        return;
+      }
+
+      const user = userById(session.userId);
+      if (user === undefined || user.isBanned || user.isDeleted) {
+        sendPayload(ws, "ERROR", "token not valid");
+        ws.close();
+        return;
+      }
+
+      const userId = user.id;
       clients.set(ws, userId);
       if (!store.online.has(userId)) {
         store.online.add(userId);
@@ -56,11 +82,11 @@ export function attachMockWs(httpServer: HttpServer, store: IMockStore) {
 
       ws.on("message", (raw) => {
         try {
-          const json = JSON.parse(raw.toString()) as {
+          const parsed = JSON.parse(raw.toString()) as {
             signal?: string;
             data?: unknown;
           };
-          if (json.signal === "ping") sendPayload(ws, "pong", json.data);
+          if (parsed.signal === "ping") sendPayload(ws, "pong", "pong");
         } catch {
           // フロントは ping 以外送らないため無視
         }
@@ -71,8 +97,7 @@ export function attachMockWs(httpServer: HttpServer, store: IMockStore) {
       ws.on("close", () => {
         clients.delete(ws);
         const stillOnline = [...clients.values()].includes(userId);
-        if (!stillOnline) {
-          store.online.delete(userId);
+        if (!stillOnline && store.online.delete(userId)) {
           hub.broadcast("user::Disconnected", userId);
         }
       });
