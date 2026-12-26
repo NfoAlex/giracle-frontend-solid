@@ -51,6 +51,17 @@ export const channel = {
       label: "CHANNEL_GET_HISTORY",
     }),
 
+  search: (p: { query: string; cursorChannelId?: string }) =>
+    FETCH_CLIENT<{
+      message: "Searched channels";
+      data: Omit<IChannel, "ChannelViewableRole">[];
+    }>({
+      url: `/api/channel/search`,
+      method: "GET",
+      label: "CHANNEL_GET_SEARCH",
+      query: { query: p.query, cursorChannelId: p.cursorChannelId },
+    }),
+
   getInfo: (p: { channelId: string }) =>
     FETCH_CLIENT<{ message: "Channel info ready"; data: IChannel }>({
       url: `/api/channel/get-info/${p.channelId}`,
