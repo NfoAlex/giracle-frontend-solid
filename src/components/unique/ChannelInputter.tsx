@@ -28,6 +28,7 @@ export default function ChannelInputter(props: { onUpdate?: () => void }) {
   const bindChannel = (channelValue: TCompactChannel) => {
     setChannels((prev) => [...prev, channelValue]);
     setQuery("");
+    setSearchResult([]);
   };
 
   let boundary = false;
