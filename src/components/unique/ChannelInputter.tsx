@@ -59,6 +59,7 @@ export default function ChannelInputter(props: { onUpdate?: () => void }) {
     }),
   );
 
+  //検索結果一覧表示に使う検索inputフォーカス値
   const [isFocused, setIsFocused] = createSignal(false);
 
   return (
