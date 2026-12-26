@@ -25,6 +25,11 @@ export default function ChannelInputter(props: { onUpdate?: () => void }) {
       .catch((e) => console.error("e", e));
   };
 
+  const bindChannel = (channelValue: TCompactChannel) => {
+    setChannels((prev) => [...prev, channelValue]);
+    setQuery("");
+  };
+
   let boundary = false;
   const resetBoundaryFunc = () => {
     boundary = false;
@@ -41,7 +46,7 @@ export default function ChannelInputter(props: { onUpdate?: () => void }) {
 
       if (boundary) {
         clearTimeout(resetBoundaryTimeout);
-        resetBoundaryTimeout = setTimeout(resetBoundaryFunc, 200);
+        resetBoundaryTimeout = setTimeout(resetBoundaryFunc, 300);
         return;
       }
 
@@ -49,7 +54,7 @@ export default function ChannelInputter(props: { onUpdate?: () => void }) {
         "ChannelInputter :: searchChannel(createEffect) : 検索します",
       );
       boundary = true;
-      resetBoundaryTimeout = setTimeout(resetBoundaryFunc, 200);
+      resetBoundaryTimeout = setTimeout(resetBoundaryFunc, 300);
     }),
   );
 
@@ -64,6 +69,11 @@ export default function ChannelInputter(props: { onUpdate?: () => void }) {
       <input
         type="text"
         onInput={(e) => setQuery(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (query() === "" && e.key === "Backspace") {
+            setChannels((prev) => prev.slice(0, -1));
+          }
+        }}
         value={query()}
         class="bg-inherit focus-visible:outline-none"
         onFocus={() => setIsFocused(true)}
@@ -75,12 +85,19 @@ export default function ChannelInputter(props: { onUpdate?: () => void }) {
         <div class="absolute border rounded-md p-2 bg-background w-full top-full overflow-y-auto left-0 max-h-32 z-10 flex flex-col gap-1">
           <For each={searchResult()}>
             {(channel, _) => (
-              <span class="p-2 hover:bg-border rounded-md w-full cursor-pointer flex items-center gap-2 text-truncate">
+              <button
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  bindChannel(channel);
+                }}
+                class="p-2 hover:bg-border rounded-md w-full cursor-pointer flex items-center gap-2 text-truncate"
+                type="button"
+              >
                 <IconHash class="text-current shrink-0" />
                 <p class="shrink text-truncate text-ellipsis line-clamp-1">
                   {channel.name}
                 </p>
-              </span>
+              </button>
             )}
           </For>
         </div>
