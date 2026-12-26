@@ -76,7 +76,7 @@ export default function ChannelInputter(props: { onUpdate?: () => void }) {
           }
         }}
         value={query()}
-        class="bg-inherit focus-visible:outline-none"
+        class="bg-inherit focus-visible:outline-none grow max-w-1/2"
         onFocus={() => setIsFocused(true)}
         onBlur={() => setIsFocused(false)}
       />
