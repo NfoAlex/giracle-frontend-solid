@@ -6,7 +6,9 @@ import { Badge } from "../ui/badge";
 
 type TCompactChannel = Omit<IChannel, "ChannelViewableRole">;
 
-export default function ChannelInputter(props: { onUpdate?: () => void }) {
+export default function ChannelInputter(props: {
+  onUpdate?: (channels: TCompactChannel[]) => void;
+}) {
   const [channels, setChannels] = createSignal<TCompactChannel[]>([]);
   const [searchResult, setSearchResult] = createSignal<TCompactChannel[]>([]);
   const [query, setQuery] = createSignal("");
@@ -29,6 +31,8 @@ export default function ChannelInputter(props: { onUpdate?: () => void }) {
     setChannels((prev) => [...prev, channelValue]);
     setQuery("");
     setSearchResult([]);
+
+    props.onUpdate?.(channels());
   };
 
   let boundary = false;
