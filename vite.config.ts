@@ -67,7 +67,8 @@ export default defineConfig({
   },
   server: {
     port: 3333,
-    proxy: { //開発環境でのみ動作
+    proxy: {
+      //開発環境でのみ動作
       "/api": {
         target: apiURI,
         rewrite: (path) => path.replace(/^\/api/, ""),
@@ -87,7 +88,7 @@ export default defineConfig({
   preview: {
     port: prodPort,
     allowedHosts: prodDomain,
-    proxy: {} //本番ではProxyを無効化
+    proxy: {}, //本番ではProxyを無効化
   },
   resolve: {
     alias: {

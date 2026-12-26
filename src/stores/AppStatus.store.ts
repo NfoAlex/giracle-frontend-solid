@@ -12,5 +12,5 @@ export namespace useStoreAppStatus {
   export const kickAuthSession = () => {
     storeAppStatus.kicked = true;
     storeAppStatus.loggedIn = false;
-  }
+  };
 }
