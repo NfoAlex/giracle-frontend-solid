@@ -42,7 +42,7 @@ export default function ChannelInputter(props: {
   let resetBoundaryTimeout = setTimeout(resetBoundaryFunc, 300);
 
   createEffect(
-    on(query, (value) => {
+    on(query, (_) => {
       if (boundary) {
         clearTimeout(resetBoundaryTimeout);
         resetBoundaryTimeout = setTimeout(resetBoundaryFunc, 300);
