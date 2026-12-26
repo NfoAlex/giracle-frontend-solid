@@ -21,7 +21,6 @@ export default function ChannelInputter(props: {
     api.channel
       .search({ query: query() })
       .then((r) => {
-        console.log("ChannelInputter :: searchChannel : r", r);
         setSearchResult(r.data);
       })
       .catch((e) => console.error("e", e));
@@ -44,20 +43,12 @@ export default function ChannelInputter(props: {
 
   createEffect(
     on(query, (value) => {
-      console.log(
-        "ChannelInputter :: searchChannel(createEffect) : value",
-        value,
-      );
-
       if (boundary) {
         clearTimeout(resetBoundaryTimeout);
         resetBoundaryTimeout = setTimeout(resetBoundaryFunc, 300);
         return;
       }
 
-      console.log(
-        "ChannelInputter :: searchChannel(createEffect) : 検索します",
-      );
       boundary = true;
       resetBoundaryTimeout = setTimeout(resetBoundaryFunc, 300);
     }),
