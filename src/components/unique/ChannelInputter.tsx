@@ -1,12 +1,14 @@
-import { createEffect, createSignal, For, on } from "solid-js";
-import { IChannel } from "~/types/Channel";
-import { Badge } from "../ui/badge";
+import { IconHash } from "@tabler/icons-solidjs";
+import { createEffect, createSignal, For, on, Show } from "solid-js";
 import { api } from "~/api";
+import type { IChannel } from "~/types/Channel";
+import { Badge } from "../ui/badge";
+
+type TCompactChannel = Omit<IChannel, "ChannelViewableRole">;
 
 export default function ChannelInputter(props: { onUpdate?: () => void }) {
-  const [channels, setChannels] = createSignal<
-    Omit<IChannel, "ChannelViewableRole">[]
-  >([]);
+  const [channels, setChannels] = createSignal<TCompactChannel[]>([]);
+  const [searchResult, setSearchResult] = createSignal<TCompactChannel[]>([]);
   const [query, setQuery] = createSignal("");
 
   const searchChannel = () => {
@@ -18,7 +20,7 @@ export default function ChannelInputter(props: { onUpdate?: () => void }) {
       .search({ query: query() })
       .then((r) => {
         console.log("ChannelInputter :: searchChannel : r", r);
-        setChannels(r.data);
+        setSearchResult(r.data);
       })
       .catch((e) => console.error("e", e));
   };
@@ -51,8 +53,10 @@ export default function ChannelInputter(props: { onUpdate?: () => void }) {
     }),
   );
 
+  const [isFocused, setIsFocused] = createSignal(false);
+
   return (
-    <div class="flex flex-wrap gap-2 p-2 border rounded-md">
+    <div class="relative flex flex-wrap gap-2 p-2 border rounded-md">
       <For each={channels()}>
         {(channel, _) => <Badge variant={"outline"}>{channel.name}</Badge>}
       </For>
@@ -62,7 +66,25 @@ export default function ChannelInputter(props: { onUpdate?: () => void }) {
         onInput={(e) => setQuery(e.currentTarget.value)}
         value={query()}
         class="bg-inherit focus-visible:outline-none"
+        onFocus={() => setIsFocused(true)}
+        onBlur={() => setIsFocused(false)}
       />
+
+      {/* チャンネル検索結果表示 */}
+      <Show when={isFocused() && searchResult().length > 0}>
+        <div class="absolute border rounded-md p-2 bg-background w-full top-full overflow-y-auto left-0 max-h-32 z-10 flex flex-col gap-1">
+          <For each={searchResult()}>
+            {(channel, _) => (
+              <span class="p-2 hover:bg-border rounded-md w-full cursor-pointer flex items-center gap-2 text-truncate">
+                <IconHash class="text-current shrink-0" />
+                <p class="shrink text-truncate text-ellipsis line-clamp-1">
+                  {channel.name}
+                </p>
+              </span>
+            )}
+          </For>
+        </div>
+      </Show>
     </div>
   );
 }
