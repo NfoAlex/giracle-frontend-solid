@@ -29,6 +29,7 @@ import {
 } from "~/stores/Serverinfo.store.ts";
 import type { IServer } from "~/types/Server.ts";
 import ConvertSizeToHumanSize from "~/utils/ConvertSizeToHumanSize.ts";
+import ChannelInputter from "../unique/ChannelInputter";
 
 export default function ManageCommunity() {
   const [serverConfig, setServerConfig] = createSignal<IServer>({
@@ -248,6 +249,8 @@ export default function ManageCommunity() {
 
             <p class="font-bold mb-2">デフォルトで参加するチャンネル</p>
             <p class="italic">todo...</p>
+            <div>今: {serverConfig().defaultJoinChannel.length} 件</div>
+            <ChannelInputter />
 
             <hr class="my-6" />
 
