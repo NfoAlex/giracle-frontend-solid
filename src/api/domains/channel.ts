@@ -54,7 +54,7 @@ export const channel = {
   search: (p: { query: string; cursorChannelId?: string }) =>
     FETCH_CLIENT<{
       message: "Searched channels";
-      data: Omit<IChannel, "ChannelViewableRole">[];
+      data: IChannel[];
     }>({
       url: `/api/channel/search`,
       method: "GET",
@@ -104,7 +104,7 @@ export const channel = {
       label: "CHANNEL_LEAVE",
     }),
 
-  // 一覧は ChannelViewableRole 等を持たない軽量 DTO。完全な情報は getInfo で取得する
+  //TODO::remove!
   list: () =>
     FETCH_CLIENT<{
       message: "Channel list ready";
