@@ -27,6 +27,7 @@ import {
   setStoreServerinfo,
   storeServerinfo,
 } from "~/stores/Serverinfo.store.ts";
+import type { IChannel } from "~/types/Channel";
 import type { IServer } from "~/types/Server.ts";
 import ConvertSizeToHumanSize from "~/utils/ConvertSizeToHumanSize.ts";
 import ChannelInputter from "../unique/ChannelInputter";
@@ -46,6 +47,9 @@ export default function ManageCommunity() {
   const configChanged = () => {
     return JSON.stringify(serverConfig()) !== JSON.stringify(storeServerinfo);
   };
+
+  //デフォルト参加チャンネル設定をするための<ChannelInputter />用
+  const channelSignal = createSignal<IChannel[]>([]);
 
   /**
    * サーバー設定を変更する
@@ -80,6 +84,9 @@ export default function ManageCommunity() {
   onMount(() => {
     storeServerinfo;
     setServerConfig({ ...storeServerinfo });
+    //通常のSignal格納方法を間接的にやっている
+    const [_, setChannelSignal] = channelSignal;
+    setChannelSignal([...storeServerinfo.defaultJoinChannel]);
   });
 
   return (
@@ -250,7 +257,7 @@ export default function ManageCommunity() {
             <p class="font-bold mb-2">デフォルトで参加するチャンネル</p>
             <p class="italic">todo...</p>
             <div>今: {serverConfig().defaultJoinChannel.length} 件</div>
-            <ChannelInputter />
+            <ChannelInputter channels={channelSignal} />
 
             <hr class="my-6" />
 

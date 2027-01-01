@@ -1,17 +1,24 @@
 import { IconHash } from "@tabler/icons-solidjs";
-import { createEffect, createSignal, For, on, Show } from "solid-js";
+import {
+  createEffect,
+  createSignal,
+  For,
+  on,
+  Show,
+  type Signal,
+} from "solid-js";
 import { api } from "~/api";
 import type { IChannel } from "~/types/Channel";
 import { Badge } from "../ui/badge";
 
-type TCompactChannel = Omit<IChannel, "ChannelViewableRole">;
-
 export default function ChannelInputter(props: {
-  onUpdate?: (channels: TCompactChannel[]) => void;
+  channels: Signal<IChannel[]>;
+  onUpdate?: (channels: IChannel[]) => void;
 }) {
-  const [channels, setChannels] = createSignal<TCompactChannel[]>([]);
-  const [searchResult, setSearchResult] = createSignal<TCompactChannel[]>([]);
+  const [searchResult, setSearchResult] = createSignal<IChannel[]>([]);
   const [query, setQuery] = createSignal("");
+
+  const [channelInputs, setChannelInputs] = props.channels;
 
   const searchChannel = () => {
     if (query().length <= 1) {
@@ -26,12 +33,12 @@ export default function ChannelInputter(props: {
       .catch((e) => console.error("e", e));
   };
 
-  const bindChannel = (channelValue: TCompactChannel) => {
-    setChannels((prev) => [...prev, channelValue]);
+  const bindChannel = (channelValue: IChannel) => {
+    setChannelInputs((prev) => [...prev, channelValue]);
     setQuery("");
     setSearchResult([]);
 
-    props.onUpdate?.(channels());
+    // props.onUpdate?.(channels());
   };
 
   let boundary = false;
@@ -59,7 +66,7 @@ export default function ChannelInputter(props: {
 
   return (
     <div class="relative flex flex-wrap gap-2 p-2 border rounded-md">
-      <For each={channels()}>
+      <For each={channelInputs()}>
         {(channel, _) => <Badge variant={"outline"}>{channel.name}</Badge>}
       </For>
 
@@ -68,7 +75,7 @@ export default function ChannelInputter(props: {
         onInput={(e) => setQuery(e.currentTarget.value)}
         onKeyDown={(e) => {
           if (query() === "" && e.key === "Backspace") {
-            setChannels((prev) => prev.slice(0, -1));
+            setChannelInputs((prev) => prev.slice(0, -1));
           }
         }}
         value={query()}
