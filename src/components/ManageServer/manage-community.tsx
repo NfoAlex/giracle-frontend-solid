@@ -1,4 +1,4 @@
-import { createSignal, onMount } from "solid-js";
+import { createEffect, createSignal, onMount } from "solid-js";
 import { api } from "~/api/index.ts";
 import { Button } from "~/components/ui/button.tsx";
 import {
@@ -50,6 +50,10 @@ export default function ManageCommunity() {
 
   //デフォルト参加チャンネル設定をするための<ChannelInputter />用
   const channelSignal = createSignal<IChannel[]>([]);
+  //そのチャンネル入力適用用effect
+  createEffect(channelSignal[0], () => {
+    setServerConfig({ ...storeServerinfo, defaultJoinChannel: [...channelSignal[0]()] });
+  });
 
   /**
    * サーバー設定を変更する
